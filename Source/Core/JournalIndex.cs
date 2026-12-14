@@ -1,0 +1,219 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json.Serialization;
+
+namespace Celeste.Mod.StratJournal;
+
+/// One strat in the journal, from its .tas file's header lines, sections, room labels and console
+/// load, plus what the game worked out about it (chapter, rooms, suggestions). It's also one row of
+/// the index file other tools read.
+public sealed class JournalEntry
+{
+    public string Path { get; init; } = "";
+    /// The folder it's in, as shown in the menu: relative to its journal folder with '/'
+    /// separators, after the folder's own name for extra folders; "" at the main folder's top.
+    public string Folder { get; init; } = "";
+    /// The file's size, time and SHA-256, to know when it has to be read again.
+    public long Size { get; set; }
+    public DateTime Modified { get; set; }
+    public string Hash { get; set; } = "";
+
+    /// `#@ Strat, name`, else the file name.
+    public string Name { get; set; } = "";
+    public List<string> Tags { get; set; } = new();
+    public string Note { get; set; } = "";
+    public string Category { get; set; } = "";
+    public string Checkpoint { get; set; } = "";
+    public string Credit { get; set; } = "";
+    /// The first console load's chapter (an ID or SID) and side (0 A, 1 B, 2 C).
+    public string Area { get; set; }
+    public int Side { get; set; }
+    /// Its room, or its position for a position start.
+    public string Room { get; set; }
+    public float? StartX { get; set; }
+    public float? StartY { get; set; }
+    /// The console load's room, then the rooms its room labels name, without repeats. The game
+    /// adds a position start's room first.
+    public List<string> Rooms { get; set; } = new();
+    /// Its `#@ Section` lines.
+    public List<Section> Sections { get; set; } = new();
+    public int Annotations { get; set; }
+    public int FrameCheckerLines { get; set; }
+    /// Mistakes in its annotations, "line N: …".
+    public List<string> Errors { get; set; } = new();
+    /// Set when the file couldn't be read.
+    public string ReadError { get; set; }
+
+    // the Frame Checker export published with the strat: experiment.csv beside it
+    /// Its path, when it's there and fits the strat.
+    public string Results { get; set; }
+    public int ResultsTrials { get; set; }
+    /// Why the experiment.csv beside it can't be used.
+    public string ResultsProblem { get; set; }
+    /// experiment.csv's size and time folded together, to notice a new one; 0 without one.
+    public long ResultsStamp { get; set; }
+
+    // worked out in the game: the chapter as installed, and suggestions where the file says nothing
+    public string AreaSid { get; set; }
+    public string Chapter { get; set; }
+    public string CheckpointSuggestion { get; set; }
+    /// Where the suggestion came from: "file name" or "map".
+    public string CheckpointFrom { get; set; }
+    public string CreditSuggestion { get; set; }
+    /// Which version of that working-out the entry has; older ones are worked out again.
+    public int Resolved { get; set; }
+
+    [JsonIgnore] public bool LoadsLevel => Area != null;
+    /// Whether a `#@ Check, window` needs the Frame Checker results; set while reading the file.
+    [JsonIgnore] public bool WantsResults { get; set; }
+    /// The checkpoint the file names, else the suggested one, else "".
+    [JsonIgnore] public string EffectiveCheckpoint => Checkpoint.Length > 0 ? Checkpoint : CheckpointSuggestion ?? "";
+    [JsonIgnore] public string EffectiveCredit => Credit.Length > 0 ? Credit : CreditSuggestion ?? "";
+    /// The chapter and side, e.g. "The Summit A", or null when the chapter isn't installed.
+    [JsonIgnore] public string ChapterSide => Chapter == null ? null : $"{Chapter} {"ABC"[Math.Clamp(Side, 0, 2)]}";
+}
+
+/// Every strat in a journal folder: .tas files in it and its sub-folders, except in folders whose
+/// names start with '.' or '_' (a place for files other strats Read).
+public static class JournalIndex
+{
+    public const long MaxFileSize = 4 << 20;
+    /// The Frame Checker export published with a strat, beside its .tas (one strat per folder).
+    public const string ResultsFile = "experiment.csv";
+
+    /// The strats in a folder. A prefix (an extra folder's name) goes before their folders.
+    public static List<JournalEntry> Load(string root, string prefix = "") =>
+        Files(root, prefix).Select(f => Read(f.Path, f.Folder)).ToList();
+
+    /// The .tas files of a folder with the folders they're shown under, sorted.
+    public static List<(string Path, string Folder)> Files(string root, string prefix = "")
+    {
+        if (!Directory.Exists(root)) return new();
+        return Directory.EnumerateFiles(root, "*.tas", SearchOption.AllDirectories)
+            .Select(path => (path, folder: Folder(root, path)))
+            .Where(f => f.folder != null)
+            .OrderBy(f => f.folder, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(f => System.IO.Path.GetFileName(f.path), StringComparer.OrdinalIgnoreCase)
+            .Select(f => (f.path, prefix.Length == 0 ? f.folder : f.folder.Length == 0 ? prefix : prefix + "/" + f.folder))
+            .ToList();
+    }
+
+    /// The file's folder relative to the root, or null if it's in a skipped folder.
+    static string Folder(string root, string path)
+    {
+        string relative = System.IO.Path.GetRelativePath(root, System.IO.Path.GetDirectoryName(path) ?? root).Replace('\\', '/');
+        if (relative == ".") return "";
+        return relative.Split('/').Any(part => part.StartsWith('.') || part.StartsWith('_')) ? null : relative;
+    }
+
+    public static JournalEntry Read(string path, string folder)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (info.Length > MaxFileSize)
+                return new JournalEntry { Path = path, Folder = folder, Name = Default(path), Size = info.Length, Modified = info.LastWriteTimeUtc, ReadError = "too big for a strat" };
+            byte[] bytes = File.ReadAllBytes(path);
+            string text = Text(bytes);
+            var entry = Parse(text, path, folder);
+            AttachResults(entry, text.Replace("\r\n", "\n").Split('\n'));
+            if (entry.WantsResults && entry.ResultsStamp == 0)
+                entry.Errors.Add($"Check, window draws from the Frame Checker results: put the export ({ResultsFile}) beside the strat");
+            entry.Size = info.Length;
+            entry.Modified = info.LastWriteTimeUtc;
+            entry.Hash = Hash(bytes);
+            return entry;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new JournalEntry { Path = path, Folder = folder, Name = Default(path), ReadError = e.Message };
+        }
+    }
+
+    public static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+
+    // UTF-8, without a byte order mark
+    static string Text(byte[] bytes)
+    {
+        using var reader = new StreamReader(new MemoryStream(bytes), detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    public static JournalEntry Parse(string text, string path, string folder = "")
+    {
+        var scan = TasScan.Read(path, text);
+        var entry = new JournalEntry
+        {
+            Path = path, Folder = folder, Name = Default(path),
+            Area = scan.LoadArea, Side = scan.LoadSide, Room = scan.LoadRoom, StartX = scan.LoadX, StartY = scan.LoadY,
+            FrameCheckerLines = scan.FrameCheckerLines,
+        };
+        if (scan.LoadRoom != null) entry.Rooms.Add(scan.LoadRoom);
+        entry.Rooms.AddRange(scan.Rooms.Where(r => r != scan.LoadRoom));
+
+        foreach (var c in scan.Comments)
+        {
+            var line = AnnotationLine.Parse(c.Text);
+            if (line == null || line.Error != null || !AnnotationKinds.Header.Contains(line.Kind)) continue;
+            string value = string.Join(line.Separator, line.Args).Trim();
+            switch (line.Kind.ToLowerInvariant())
+            {
+                case "strat":
+                    if (value.Length > 0) entry.Name = value;
+                    else entry.Errors.Add($"line {c.Line}: Strat needs a name");
+                    break;
+                case "tags":
+                    entry.Tags.AddRange(line.Args.Select(t => t.Trim()).Where(t => t.Length > 0));
+                    break;
+                case "note":
+                    entry.Note = entry.Note.Length == 0 ? value : entry.Note + "\n" + value;
+                    break;
+                case "category":
+                    entry.Category = value;
+                    break;
+                case "checkpoint":
+                    entry.Checkpoint = value;
+                    break;
+                case "credit":
+                    entry.Credit = value;
+                    break;
+
+            }
+        }
+        // with Read or Repeat the frames here are incomplete: check only what doesn't depend on them
+        var timeline = scan.HasIncludes
+            ? AnnotationTimeline.Build(scan.Comments, int.MaxValue, f => Math.Max(1, scan.LineLength(f)), _ => scan.Lines)
+            : AnnotationTimeline.Build(scan.Comments, scan.TotalFrames, scan.LineLength, _ => scan.Lines);
+        entry.Annotations = timeline.Annotations.Count;
+        entry.WantsResults = timeline.WindowWithoutResults;
+        entry.Sections.AddRange(timeline.Sections);
+        entry.Errors.AddRange(timeline.Errors.Select(e => $"line {e.Line}: {e.Message}"));
+        return entry;
+    }
+
+    static string Default(string path) => System.IO.Path.GetFileNameWithoutExtension(path);
+
+    public static long ResultsStamp(string stratPath)
+    {
+        var csv = new FileInfo(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(stratPath) ?? "", ResultsFile));
+        return csv.Exists ? csv.LastWriteTimeUtc.Ticks ^ (csv.Length << 40) : 0;
+    }
+
+    /// The experiment.csv beside the strat, when it fits: the folder holds only this strat, and the
+    /// export's side and ranges match the strat's.
+    static void AttachResults(JournalEntry entry, string[] lines)
+    {
+        entry.ResultsStamp = ResultsStamp(entry.Path);
+        if (entry.ResultsStamp == 0) return;
+        string folder = System.IO.Path.GetDirectoryName(entry.Path) ?? "";
+        if (Directory.GetFiles(folder, "*.tas").Length > 1) { entry.ResultsProblem = $"{ResultsFile} is in a folder with more than one strat"; return; }
+        var run = FrameCheckerRun.Parse(File.ReadAllText(System.IO.Path.Combine(folder, ResultsFile)), out string error);
+        string problem = error ?? (run.AreaMode != entry.Side ? $"it's for side {"ABC"[Math.Clamp(run.AreaMode, 0, 2)]}" : run.Mismatch(FrameCheckerRun.RangesIn(lines)));
+        if (problem != null) { entry.ResultsProblem = $"{ResultsFile} doesn't fit: {problem}"; return; }
+        entry.Results = System.IO.Path.Combine(folder, ResultsFile);
+        entry.ResultsTrials = run.Trials;
+    }
+}

@@ -1,0 +1,5 @@
+# Files within this mod that Everest doesn't load.
+Source/
+Tests/
+docs/
+StratJournal.zip

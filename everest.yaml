@@ -1,0 +1,10 @@
+- Name: StratJournal
+  Version: 0.1.0
+  DLL: bin/StratJournal.dll
+  Dependencies:
+    - Name: Everest
+      Version: 1.5935
+    - Name: CelesteTAS
+      Version: 3.47.0
+    - Name: SpeedrunTool
+      Version: 3.27.2

@@ -1,0 +1,254 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+
+namespace Celeste.Mod.StratJournal;
+
+/// A comment in a TAS: the frame of the input line below it (as CelesteTAS attaches comments), where
+/// it is, and its text after the '#'.
+public readonly record struct TasComment(int Frame, string File, int Line, string Text);
+
+/// `#@ Section, name`: titles the part of the strat from its frame to the next section. (CelesteTAS
+/// labels aren't used for this: commented-out commands such as `#Invoke …` are labels too.)
+public readonly record struct Section(int Frame, string Name, int Line);
+
+/// `#@ Pause, seconds[, text]`: playback stops before the frame of the line below it for that long.
+public readonly record struct Pause(int Frame, float Seconds, string Text, string File, int Line);
+
+public readonly record struct AnnotationError(string File, int Line, string Message)
+{
+    public override string ToString() => $"{Path.GetFileName(File)} line {Line}: {Message}";
+}
+
+/// A TAS's annotations with the frames each shows on. Built once per parse, asked once per frame.
+public sealed class AnnotationTimeline
+{
+    public static readonly AnnotationTimeline Empty = new(new List<Annotation>(), new List<AnnotationError>(), new List<Section>(), false, 0);
+
+    readonly List<Annotation> annotations;
+    readonly List<Section> sections;
+
+    /// Sorted by Start; ties keep the file's order.
+    public IReadOnlyList<Annotation> Annotations => annotations;
+    public IReadOnlyList<AnnotationError> Errors { get; }
+    /// In frame order.
+    public IReadOnlyList<Section> Sections => sections;
+    /// Whether the TAS has any #@ line: only then is anything drawn.
+    public bool HasAnnotationLines { get; }
+    public int TotalFrames { get; }
+
+    AnnotationTimeline(List<Annotation> annotations, List<AnnotationError> errors, List<Section> sections, bool hasLines, int totalFrames)
+    {
+        this.annotations = annotations;
+        this.sections = sections;
+        Errors = errors;
+        HasAnnotationLines = hasLines;
+        TotalFrames = totalFrames;
+    }
+
+    /// Whether a `#@ Check, window` had no Frame Checker results to draw from (it shows its caption).
+    public bool WindowWithoutResults { get; private init; }
+
+    /// In frame order, at most one per frame.
+    public IReadOnlyList<Pause> Pauses { get; private init; } = Array.Empty<Pause>();
+
+    /// The pause before a frame, if there is one.
+    public Pause? PauseAt(int frame)
+    {
+        foreach (var p in Pauses)
+            if (p.Frame == frame) return p;
+        return null;
+    }
+
+    /// Longer pauses are surely a typo.
+    public const float MaxPause = 60f;
+
+    /// Reads the annotations among a TAS's comments, in file order. lineLength gives the frames of
+    /// the input line that starts on a frame (for for=line). fileLines gives a file's lines, to find
+    /// the line each Frame Checker directive applies to; without it they're skipped. results gives
+    /// the Frame Checker export that belongs to a file, or null, for `#@ Check, window`.
+    public static AnnotationTimeline Build(IEnumerable<TasComment> comments, int totalFrames, Func<int, int> lineLength,
+        Func<string, IReadOnlyList<string>> fileLines = null, Func<string, FrameCheckerRun> results = null)
+    {
+        var read = new List<Annotation>();
+        var errors = new List<AnnotationError>();
+        var sections = new List<Section>();
+        var pauses = new List<Pause>();
+        bool hasLines = false;
+        // other comments, for until=: CelesteTAS's Read also finds a label as any comment with its text
+        var marks = new List<TasComment>();
+        var lineErrors = new List<string>();
+        // Frame Checker directives by the line they apply to, in file order
+        var checks = new Dictionary<(string File, int Line), (TasComment First, string Target, List<(string, string)> Directives)>();
+        var checkOrder = new List<(string File, int Line)>();
+        // the groups a #@ Check marks to be shown, with its own words if it has them
+        var shown = new Dictionary<(string File, int Line), (TasComment Check, string Text, bool Window)>();
+        foreach (var c in comments)
+        {
+            var line = AnnotationLine.Parse(c.Text);
+            if (line == null)
+            {
+                marks.Add(c);
+                if (fileLines != null && FrameCheckerLines.Parse(c.Text) is { } directive
+                    && fileLines(c.File) is { } lines && FrameCheckerLines.Target(lines, c.Line) is { } target)
+                {
+                    var key = (c.File, target.Line);
+                    if (!checks.TryGetValue(key, out var group)) { checks[key] = group = (c, target.Text, new()); checkOrder.Add(key); }
+                    group.Directives.Add(directive);
+                }
+                continue;
+            }
+            hasLines = true;
+            if (line.Error == null && line.Kind.Equals("Check", StringComparison.OrdinalIgnoreCase))
+            {
+                // which Frame Checker group to show, and how: the one above the same line as this
+                string how = line.Args.Count > 0 ? line.Args[0] : "caption";
+                bool window = how.Equals("window", StringComparison.OrdinalIgnoreCase);
+                if (!window && !how.Equals("caption", StringComparison.OrdinalIgnoreCase)) errors.Add(new AnnotationError(c.File, c.Line, $"Check shows caption or window, not \"{how}\""));
+                else if (line.Options.Count > 0) errors.Add(new AnnotationError(c.File, c.Line, "Check takes no options"));
+                else if (fileLines?.Invoke(c.File) is { } lines && FrameCheckerLines.Target(lines, c.Line) is { } target)
+                    shown[(c.File, target.Line)] = (c, line.Args.Count > 1 ? string.Join(line.Separator, line.Args.Skip(1)) : null, window);
+                continue;
+            }
+            if (line.Error == null && line.Kind.Equals("Pause", StringComparison.OrdinalIgnoreCase))
+            {
+                // a pause read twice (watching from a section) is one pause
+                if (pauses.Any(p => p.Frame == c.Frame && p.Line == c.Line && p.File == c.File)) continue;
+                float seconds = 0;
+                string pauseError = line.Options.Count > 0 ? "Pause takes seconds and maybe text, no options"
+                    : line.Args.Count == 0 || !float.TryParse(line.Args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out seconds) || seconds <= 0 || seconds > MaxPause
+                        ? $"Pause needs seconds above 0 and at most {MaxPause}, like 2 or 0.5"
+                    : c.Frame >= totalFrames ? "no input line below it to pause before"
+                    : pauses.Any(p => p.Frame == c.Frame) ? "a second pause before the same frame"
+                    : null;
+                if (pauseError != null) errors.Add(new AnnotationError(c.File, c.Line, pauseError));
+                else pauses.Add(new Pause(c.Frame, seconds, string.Join(line.Separator, line.Args.Skip(1)).Trim(), c.File, c.Line));
+                continue;
+            }
+            if (line.Error == null && line.Kind.Equals("Speed", StringComparison.OrdinalIgnoreCase))
+            {
+                // played by the journal's playback file, which turns it into a breakpoint
+                if (PlaybackFile.SpeedError(line, out _) is string speedError) errors.Add(new AnnotationError(c.File, c.Line, speedError));
+                continue;
+            }
+            if (line.Error == null && line.Kind.Equals("Section", StringComparison.OrdinalIgnoreCase))
+            {
+                string name = string.Join(line.Separator, line.Args).Trim();
+                if (name.Length == 0) errors.Add(new AnnotationError(c.File, c.Line, "Section needs a name"));
+                // a section read twice (watching from it) is one section
+                else if (!sections.Contains(new Section(c.Frame, name, c.Line))) sections.Add(new Section(c.Frame, name, c.Line));
+                continue;
+            }
+            lineErrors.Clear();
+            var a = AnnotationKinds.Read(line, c.File, c.Line, c.Frame, lineErrors);
+            foreach (string e in lineErrors) errors.Add(new AnnotationError(c.File, c.Line, e));
+            if (a != null) read.Add(a);
+        }
+
+        var kept = new List<Annotation>();
+        foreach (var a in read)
+        {
+            string error = Resolve(a, marks, sections, totalFrames, lineLength);
+            if (error == null) kept.Add(a);
+            else errors.Add(new AnnotationError(a.File, a.Line, error));
+        }
+        // only the Frame Checker groups a #@ Check marks are shown
+        bool windowWithoutResults = false;
+        foreach (var key in checkOrder)
+        {
+            if (!shown.Remove(key, out var check)) continue;
+            var (first, target, directives) = checks[key];
+            if (first.Frame >= totalFrames) continue;
+            var (text, frames) = FrameCheckerLines.Caption(target, directives);
+            FrameWindow window = null;
+            if (check.Window)
+            {
+                if (!directives.Any(d => d.Item1 == "range"))
+                    errors.Add(new AnnotationError(check.Check.File, check.Check.Line, "window needs a # range: line for the same input line"));
+                else if (results?.Invoke(key.File) is not { } run) windowWithoutResults = true;
+                else if (Window(run, fileLines(key.File), key.Line, out string problem) is { } w)
+                {
+                    // the check's own words, drawn above where its values end; nothing without them
+                    window = w;
+                    text = "";
+                }
+                else errors.Add(new AnnotationError(check.Check.File, check.Check.Line, problem));
+            }
+            kept.Add(new Annotation
+            {
+                Kind = FrameCheckerKind.Instance, File = first.File, Line = first.Line, Anchor = first.Frame,
+                Duration = Duration.For(frames), Start = first.Frame, End = first.Frame + frames, Text = check.Text ?? text,
+                Place = AnnotationPlace.Bottom, Window = window,
+            });
+        }
+        foreach (var (check, _, _) in shown.Values)
+            errors.Add(new AnnotationError(check.File, check.Line, "no Frame Checker line (# range, until, fail) for the same input line"));
+        return new AnnotationTimeline(kept.OrderBy(a => a.Start).ToList(), errors, sections.OrderBy(s => s.Frame).ToList(), hasLines, totalFrames)
+            { WindowWithoutResults = windowWithoutResults, Pauses = pauses.OrderBy(p => p.Frame).ToList() };
+    }
+
+    // the window of the range on input line `line`, with the strat's own values from its lines
+    static FrameWindow Window(FrameCheckerRun run, IReadOnlyList<string> lines, int line, out string problem)
+    {
+        var ranges = FrameCheckerRun.RangesIn(lines);
+        problem = run.Mismatch(ranges) is { } mismatch ? $"the Frame Checker results don't fit: {mismatch}" : null;
+        if (problem != null) return null;
+        var targets = ranges.Select(r => FrameCheckerLines.Target(lines, r.Line)).ToList();
+        int index = targets.FindIndex(t => t?.Line == line);
+        if (index < 0) { problem = "window needs a # range: line for the same input line"; return null; }
+        return FrameWindow.Of(run, index, targets.Select(t => t is { } x ? FrameCheckerLines.Frames(x.Text) : 0).ToList());
+    }
+
+    /// The name of the section a frame is in, or null before the first.
+    public string SectionAt(int frame)
+    {
+        string name = null;
+        foreach (var s in sections)
+        {
+            if (s.Frame > frame) break;
+            name = s.Name;
+        }
+        return name;
+    }
+
+    static string Resolve(Annotation a, List<TasComment> marks, List<Section> sections, int totalFrames, Func<int, int> lineLength)
+    {
+        if (a.Anchor >= totalFrames) return "no input line below it to show on";
+        a.Start = Math.Max(0, a.Anchor - a.Lead);
+        switch (a.Duration.Kind)
+        {
+            case DurationKind.Frames:
+                a.End = a.Anchor + a.Duration.Frames;
+                break;
+            case DurationKind.Line:
+                a.End = a.Anchor + Math.Max(0, lineLength(a.Anchor));
+                break;
+            case DurationKind.Until:
+                // the first section, label or other comment with that name below it
+                string label = a.Duration.Label;
+                int end = int.MaxValue;
+                foreach (var s in sections) if (s.Frame > a.Anchor && s.Name == label) { end = Math.Min(end, s.Frame); break; }
+                foreach (var m in marks) if (m.Frame > a.Anchor && m.Text == label) { end = Math.Min(end, m.Frame); break; }
+                if (end == int.MaxValue) return $"no section or label \"{label}\" below it";
+                a.End = end;
+                break;
+            default:
+                a.End = totalFrames;
+                break;
+        }
+        return a.End > a.Start ? null : "it shows on no frames";
+    }
+
+    /// Fills `into` with the annotations showing on a frame, in start order. Allocates nothing.
+    public void ActiveAt(int frame, List<Annotation> into)
+    {
+        into.Clear();
+        foreach (var a in annotations)
+        {
+            if (a.Start > frame) break;
+            if (frame < a.End) into.Add(a);
+        }
+    }
+}
