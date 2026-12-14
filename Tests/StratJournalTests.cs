@@ -250,7 +250,8 @@ public class StratJournalTests
         var e = JournalIndex.Parse(
             "#@ Category, ARB\n#@ Checkpoint, 1500m\n#@ Credit, someone\nconsole load 7 a-02\n#lvl_a-02\n   10\n#@ Section, Jump\n#lvl_a-03\n   5",
             "s.tas");
-        Assert.Equal(("ARB", "1500m", "someone"), (e.Category, e.Checkpoint, e.Credit));
+        Assert.Equal(("ARB", "1500m"), (e.Category, e.Checkpoint));
+        Assert.Equal(new[] { "someone" }, e.Credits);
         Assert.Equal(new[] { "a-02", "a-03" }, e.Rooms);
         Assert.Equal(new[] { new Section(10, "Jump", 7) }, e.Sections);
         Assert.Equal(("7", 0, "a-02"), (e.Area, e.Side, e.Room));
@@ -262,7 +263,7 @@ public class StratJournalTests
     public void EntryReadsItsHeaderAndErrors()
     {
         var e = JournalIndex.Parse(
-            "console load 1 1\n#@ Strat, \"First jump\"\n#@ Tags, tech, cycle\n#@ Note, Works with 2 dashes\n#@ Tex, oops\n   10,R\n#@ Text, hi\n   5",
+            "console load 1 1\n#@ Strat, \"First jump\"\n#@ Tags, tech, cycle\n#@ Note, Works with 2 dashes\n#@ Tex, oops\n   10,R\n#@ Text, hi\n   5\n#lvl_1",
             "7a/jump.tas", "7a");
         Assert.Equal("First jump", e.Name);
         Assert.Equal(new[] { "tech", "cycle" }, e.Tags);
@@ -277,9 +278,10 @@ public class StratJournalTests
     [Fact]
     public void NameDefaultsToTheFileName()
     {
-        var e = JournalIndex.Parse("#@ Strat\n   5", "some/corner kick.tas");
+        var e = JournalIndex.Parse("#@ Strat\n#lvl_a\n   5", "some/corner kick.tas");
         Assert.Equal("corner kick", e.Name);
-        Assert.Equal(new[] { "line 1: Strat needs a name" }, e.Errors);
+        Assert.False(e.Named);
+        Assert.Empty(e.Errors);
         Assert.False(e.LoadsLevel);
     }
 
@@ -381,8 +383,6 @@ public class StratJournalTests
         Assert.Equal(new[] { a }, Find(new JournalQuery { Category = "any%" }));
         Assert.Equal(new[] { a }, Find(new JournalQuery { Tag = "TECH" }));
         Assert.Equal(new[] { b }, Find(new JournalQuery { Credit = "author" }));
-        Assert.Equal(new[] { b }, Find(new JournalQuery { Mistakes = true }));
-        Assert.Equal(new[] { a }, Find(new JournalQuery { Mistakes = false }));
         Assert.Equal(all, Find(new JournalQuery()));
         Assert.Equal(new[] { "Any%", "ARB" }, JournalSearch.Values(all, JournalSearch.Categories));
     }
@@ -391,15 +391,117 @@ public class StratJournalTests
     public void OnlyAStratLineListsAFile()
     {
         var draft = JournalIndex.Parse("#@ Tags, cycle\nconsole load 7 a-00\n   5", "7a draft.tas");
-        var named = JournalIndex.Parse("#@ Strat, Yudrop\nconsole load 7 a-00\n   5", "7a yudrop.tas");
-        var unnamed = JournalIndex.Parse("#@ Strat\nconsole load 7 a-00\n   5", "7a unnamed.tas");
+        var named = JournalIndex.Parse("#@ Strat, Yudrop\nconsole load 7 a-00\n#lvl_a-01\n   5", "7a yudrop.tas");
+        var unnamed = JournalIndex.Parse("#@ Strat\nconsole load 7 a-00\n#lvl_a-01\n   5", "7a unnamed.tas");
         Assert.False(draft.Listed);
-        Assert.True(named.Listed);
+        Assert.Empty(draft.Errors);
+        Assert.True(named.Listed && named.Named);
         Assert.Equal("Yudrop", named.Name);
-        // listed under its file name, with the mistake shown on its page
+        // most strats are entries for a room, without a name
         Assert.True(unnamed.Listed);
-        Assert.Equal("7a unnamed", unnamed.Name);
-        Assert.Single(unnamed.Errors);
+        Assert.False(unnamed.Named);
+        Assert.Empty(unnamed.Errors);
+    }
+
+    [Theory]
+    [InlineData("console load 7 a-00\n#lvl_a-01\n   5", "a-01", 0)]
+    [InlineData("console load 7 a-00\n   5", null, 1)]                                  // the load's room may be the one before
+    [InlineData("console load 7 a-00\n#lvl_a-01\n   5\n#lvl_a-02\n   5", null, 1)]
+    [InlineData("#@ Room, a-02\nconsole load 7 a-00\n#lvl_a-01\n   5\n#lvl_a-02\n   5", "a-02", 0)]
+    [InlineData("#@ Room, lvl_a-00\nconsole load 7 a-00\n   5", "a-00", 0)]
+    public void AStratIsAboutOneRoom(string body, string room, int errors)
+    {
+        var e = JournalIndex.Parse("#@ Strat\n" + body, "s.tas");
+        Assert.Equal(room, e.StratRoom);
+        Assert.Equal(errors, e.Errors.Count);
+    }
+
+    [Fact]
+    public void DateAndAuthors()
+    {
+        var e = JournalIndex.Parse("#@ Date, 2026-12-14\n#@ Credit, a, b\n#@ Credit, c\n   5", "s.tas");
+        Assert.Equal("2026-12-14", e.Date);
+        Assert.Equal(new[] { "a", "b", "c" }, e.Credits);
+        Assert.Single(JournalIndex.Parse("#@ Date, 14/12/2026\n   5", "s.tas").Errors);
+        Assert.Equal(new[] { e }, JournalSearch.Find(new[] { e }, new JournalQuery { Credit = "B" }));
+    }
+
+    [Fact]
+    public void RoomsGroupByChapterCheckpointAndMapNumber()
+    {
+        JournalEntry Strat(string text, string chapter, int order, string checkpoint, int number)
+        {
+            var e = JournalIndex.Parse("#@ Strat" + text, "s.tas");
+            (e.Chapter, e.Resolved, e.RoomCheckpoint, e.RoomNumber) = (chapter, order, checkpoint, number);
+            return e;
+        }
+        var late = Strat("\n#lvl_c-09\n   5", "Golden Ridge", 4, "Old Trail", 5);
+        var early = Strat("\n#lvl_c-02\n   5", "Golden Ridge", 4, "Old Trail", 2);
+        var sameRoom = Strat(", Named one\n#lvl_c-09\n   5", "Golden Ridge", 4, "Old Trail", 5);
+        var start = Strat("\n#lvl_a-00\n   5", "Golden Ridge", 4, "Start", 1);
+        var city = Strat("\n#lvl_1\n   5", "Forsaken City", 1, "Start", 1);
+        var order = new Dictionary<string, int> { ["Start"] = 0, ["Old Trail"] = 2 };
+
+        var book = JournalRooms.Group(new[] { late, early, sameRoom, start, city }, e => e.Resolved, e => order[e.RoomCheckpoint]);
+        Assert.Equal(new[] { "Forsaken City A", "Golden Ridge A" }, book.Select(c => c.Chapter));
+        var ridge = book[1];
+        Assert.Equal(new[] { "Start", "Old Trail" }, ridge.Checkpoints.Select(c => c.Checkpoint));
+        Assert.Equal(new[] { ("c-02", 2), ("c-09", 5) }, ridge.Checkpoints[1].Rooms.Select(r => (r.Room, r.Number)));
+        // named strats first
+        Assert.Equal(new[] { sameRoom, late }, ridge.Checkpoints[1].Rooms[1].Strats);
+    }
+
+    [Fact]
+    public void StratsInARoomAreLabelledByWhatTellsThemApart()
+    {
+        JournalEntry Strat(string header) => JournalIndex.Parse(header + "\n#lvl_a\n   5", "s.tas");
+        var labels = JournalRooms.Labels(new[]
+        {
+            Strat("#@ Strat, Yudrop"),
+            Strat("#@ Strat\n#@ Category, Any%\n#@ Tags, cycle"),
+            Strat("#@ Strat\n#@ Credit, a, b"),
+            Strat("#@ Strat"),
+            Strat("#@ Strat\n#@ Tags, blockless"),
+            Strat("#@ Strat\n#@ Tags, blockless"),
+        });
+        Assert.Equal(new[] { "Yudrop", "Any%, cycle", "a, b", "Strat 4", "blockless (1)", "blockless (2)" }, labels);
+    }
+
+    [Fact]
+    public void BookPagesFollowChapterThenCheckpointOrder()
+    {
+        JournalEntry Strat(string name, string chapter, int order, int checkpoint)
+        {
+            var e = JournalIndex.Parse($"#@ Strat, {name}\n   5", name + ".tas");
+            (e.Chapter, e.Resolved) = (chapter, order);
+            e.CheckpointSuggestion = checkpoint.ToString();
+            return e;
+        }
+        // Resolved stands in for the chapter's place in the game; the checkpoint for its order
+        var summitLate = Strat("b", "The Summit", 7, 2);
+        var summitEarly = Strat("z", "The Summit", 7, 1);
+        var summitSame = Strat("a", "The Summit", 7, 2);
+        var city = Strat("city", "Forsaken City", 1, 1);
+        var noChapter = Strat("loose", null, 0, 0);
+        var city2 = Strat("city2", "Forsaken City", 1, 0);
+        var city3 = Strat("city3", "Forsaken City", 1, 3);
+
+        var pages = JournalBook.Pages(new[] { summitLate, noChapter, summitEarly, city, summitSame, city2, city3 },
+            e => e.Resolved, e => int.Parse(e.CheckpointSuggestion), perPage: 2, other: "Other");
+        Assert.Equal(new[] { "Forsaken City A", "Forsaken City A (2)", "The Summit A", "The Summit A (2)", "Other" }, pages.Select(p => p.Title));
+        Assert.Equal(new[] { city2, city }, pages[0].Strats);
+        Assert.Equal(new[] { city3 }, pages[1].Strats);
+        Assert.Equal(new[] { summitEarly, summitSame }, pages[2].Strats);
+        Assert.Equal(new[] { summitLate }, pages[3].Strats);
+        Assert.Equal(new[] { noChapter }, pages[4].Strats);
+
+        var contents = JournalBook.Contents(pages);
+        Assert.Equal(new[]
+        {
+            new ContentsLine("Forsaken City A", 0, 3),
+            new ContentsLine("The Summit A", 2, 3),
+            new ContentsLine("Other", 4, 1),
+        }, contents);
     }
 
     [Fact]

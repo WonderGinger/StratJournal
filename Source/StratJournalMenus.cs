@@ -10,8 +10,7 @@ namespace Celeste.Mod.StratJournal;
 /// they and the quick menu's key open, Search, and each strat's page (Watch, Watch From, details).
 public static class StratJournalMenus
 {
-    static readonly Color ErrorColor = Calc.HexToColor("ff7070");
-    const int ErrorsShown = 5, RoomsShown = 6, ResultsShown = 60;
+    const int RoomsShown = 6, ResultsShown = 60;
 
     // the search's filters stay set between visits; its text starts empty each time
     static readonly JournalQuery query = new();
@@ -80,7 +79,7 @@ public static class StratJournalMenus
             // the journal folder's own strats first, without a heading; each extra folder under its name
             foreach (var folder in entries.GroupBy(e => e.Folder))
                 Group(folder.Key.Length > 0 ? folder.Key : null, folder);
-            if (entries.Count == 0) page.Add(new TextMenu.SubHeader("No strats: a .tas is listed once it has a #@ Strat line", false));
+            if (entries.Count == 0) page.Add(new TextMenu.SubHeader("No strats yet", false));
         }
 
         page.Add(new TextMenu.SubHeader("", false));
@@ -91,12 +90,7 @@ public static class StratJournalMenus
 
     static TextMenu.Button Button(string label, Action pressed) => (TextMenu.Button)new TextMenu.Button(label).Pressed(pressed);
 
-    internal static TextMenu.Item EntryButton(JournalEntry entry, Action open)
-    {
-        if (entry.ReadError != null) return new TextMenu.Button($"{entry.Name}: {entry.ReadError}") { Disabled = true };
-        string errors = entry.Errors.Count switch { 0 => "", 1 => " (1 mistake)", int n => $" ({n} mistakes)" };
-        return Button(entry.Name + errors, open);
-    }
+    internal static TextMenu.Item EntryButton(JournalEntry entry, Action open) => Button(entry.Name, open);
 
     /// Opens a menu over another (one of these pages or Mod Options), which stops taking input and
     /// is hidden until it's closed, then comes back as it was.
@@ -149,7 +143,7 @@ public static class StratJournalMenus
         var checkpoints = JournalSearch.Values(entries, e => new[] { e.EffectiveCheckpoint });
         var categories = JournalSearch.Values(entries, JournalSearch.Categories);
         var tags = JournalSearch.Values(entries, e => e.Tags);
-        var credits = JournalSearch.Values(entries, e => new[] { e.EffectiveCredit });
+        var credits = JournalSearch.Values(entries, e => e.EffectiveCredits);
         query.Chapter = Kept(query.Chapter, chapters);
         query.Checkpoint = Kept(query.Checkpoint, checkpoints);
         query.Room = Kept(query.Room, Rooms(entries, query.Chapter));
@@ -170,9 +164,6 @@ public static class StratJournalMenus
         menu.Add(Filter(DialogIds.JournalCategoryId, categories, query.Category, v => { query.Category = v; Refresh(); }));
         menu.Add(Filter(DialogIds.JournalTagId, tags, query.Tag, v => { query.Tag = v; Refresh(); }));
         menu.Add(Filter(DialogIds.JournalCreditId, credits, query.Credit, v => { query.Credit = v; Refresh(); }));
-        var mistakes = new TextMenu.Option<bool?>(Dialog.Clean(DialogIds.JournalMistakesId));
-        mistakes.Add("Any", null, query.Mistakes == null).Add("With mistakes", true, query.Mistakes == true).Add("Without", false, query.Mistakes == false);
-        menu.Add(mistakes.Change(v => { query.Mistakes = v; Refresh(); }));
 
         menu.Add(count);
         menu.Add(Button(Dialog.Clean(DialogIds.JournalBackId), () => { menu.RemoveSelf(); back(); }));
@@ -213,41 +204,26 @@ public static class StratJournalMenus
         menu.Add(new TextMenu.Header(entry.Name));
         foreach (string line in Details(entry)) menu.Add(new TextMenu.SubHeader(line, false));
 
-        if (entry.LoadsLevel)
-        {
-            menu.Add(Button(Dialog.Clean(DialogIds.JournalWatchId), () => { if (StratJournalManager.Watch(entry)) leaving?.Invoke(); }));
-            foreach (var section in entry.Sections)
-                menu.Add(Button($"{Dialog.Clean(DialogIds.JournalWatchFromId)} {section.Name}", () => { if (StratJournalManager.Watch(entry, section)) leaving?.Invoke(); }));
-        }
-        else menu.Add(new TextMenu.SubHeader("Watching needs a console load line", false));
-        if (entry.ResultsProblem != null) menu.Add(new TextMenuExt.SubHeaderExt(entry.ResultsProblem) { TextColor = ErrorColor, HeightExtra = 0f });
-
-        foreach (string error in entry.Errors.Take(ErrorsShown))
-            menu.Add(new TextMenuExt.SubHeaderExt(error) { TextColor = ErrorColor, HeightExtra = 0f });
-        if (entry.Errors.Count > ErrorsShown) menu.Add(new TextMenu.SubHeader($"...and {entry.Errors.Count - ErrorsShown} more in log.txt", false));
+        menu.Add(Button(Dialog.Clean(DialogIds.JournalWatchId), () => { if (StratJournalManager.Watch(entry)) leaving?.Invoke(); }));
+        foreach (var section in entry.Sections)
+            menu.Add(Button($"{Dialog.Clean(DialogIds.JournalWatchFromId)} {section.Name}", () => { if (StratJournalManager.Watch(entry, section)) leaving?.Invoke(); }));
 
         menu.Add(Button(Dialog.Clean(DialogIds.JournalBackId), () => { menu.RemoveSelf(); back(); }));
         menu.Selection = menu.Items.FindIndex(i => i.Hoverable && !i.Disabled);
         scene.Add(menu);
     }
 
-    static IEnumerable<string> Details(JournalEntry entry)
+    /// What a strat is, for someone learning it: where, the checkpoint, category, credit, tags and
+    /// note. How it's made (annotations, mistakes, suggestions) is for its author, not here.
+    internal static IEnumerable<string> Details(JournalEntry entry)
     {
         string rooms = entry.Rooms.Count == 0 ? "" : ": " + string.Join(", ", entry.Rooms.Take(RoomsShown)) + (entry.Rooms.Count > RoomsShown ? ", ..." : "");
-        if (entry.ChapterSide != null) yield return entry.ChapterSide + rooms;
-        else if (entry.Area != null) yield return $"Chapter {entry.Area} isn't installed";
-        if (entry.Checkpoint.Length > 0) yield return "Checkpoint: " + entry.Checkpoint;
-        else if (entry.CheckpointSuggestion != null) yield return $"Checkpoint: {entry.CheckpointSuggestion} (suggested from the {entry.CheckpointFrom})";
+        yield return entry.ChapterSide + rooms;
+        if (entry.EffectiveCheckpoint.Length > 0) yield return "Checkpoint: " + entry.EffectiveCheckpoint;
         if (entry.Category.Length > 0) yield return "Category: " + entry.Category;
-        if (entry.Credit.Length > 0) yield return "By " + entry.Credit;
-        else if (entry.CreditSuggestion != null) yield return $"By {entry.CreditSuggestion} (suggested from the file name)";
+        if (entry.EffectiveCredits.Count > 0) yield return "By " + string.Join(", ", entry.EffectiveCredits);
+        if (entry.Date.Length > 0) yield return entry.Date;
         if (entry.Tags.Count > 0) yield return "Tags: " + string.Join(", ", entry.Tags);
         foreach (string line in entry.Note.Split('\n').Where(l => l.Length > 0)) yield return line;
-        var counts = new List<string>();
-        if (entry.Annotations > 0) counts.Add(entry.Annotations == 1 ? "1 annotation" : $"{entry.Annotations} annotations");
-        if (entry.FrameCheckerLines > 0) counts.Add($"{entry.FrameCheckerLines} Frame Checker lines");
-        if (counts.Count > 0) yield return string.Join(", ", counts);
-        if (entry.Results != null)
-            yield return $"Frame Checker results: {entry.ResultsTrials} trials";
     }
 }

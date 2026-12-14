@@ -33,7 +33,8 @@ public static class StratJournalManager
     /// The one file Watch plays (see PlaybackFile); Studio can keep it open.
     public static string PlaybackPath => Path.Combine(Everest.PathSettings, "StratJournal", "playback.tas");
 
-    /// The listed strats (with a `#@ Strat` line); the index holds drafts too.
+    /// The strats people browse: those with a `#@ Strat` line that can be watched here. The index
+    /// holds drafts too. Mistakes are for the strat's author: the log, and Studio while it plays.
     public static List<JournalEntry> Entries { get; private set; } = new();
     /// The annotations of CelesteTAS's current file, rebuilt after each of its parses.
     public static AnnotationTimeline Timeline { get; private set; } = AnnotationTimeline.Empty;
@@ -101,40 +102,46 @@ public static class StratJournalManager
             changed = true;
             if (entry.ReadError != null) Logger.Warn(Tag, $"{entry.Path}: {entry.ReadError}");
             // a draft's mistakes are said when it plays
-            if (entry.Listed) foreach (string error in entry.Errors) Logger.Warn(Tag, $"{entry.Path} {error}");
+            if (!entry.Listed) continue;
+            foreach (string error in entry.Errors) Logger.Warn(Tag, $"{entry.Path} {error}");
+            if (!entry.Watchable) Logger.Warn(Tag, $"{entry.Path} isn't in the journal: it needs a console load of an installed chapter");
         }
         if (changed)
         {
             try { JournalCache.Save(IndexPath, entries); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Logger.Warn(Tag, $"Couldn't write {IndexPath}: {e.Message}"); }
         }
-        Entries = entries.Where(e => e.Listed).ToList();
+        Entries = entries.Where(e => e.Listed && e.Watchable).ToList();
     }
 
     // ---- working out what the files don't say -------------------------------------------
 
     /// Raise when Resolve works something out differently, so indexed strats are done again.
-    const int ResolveVersion = 1;
-    static readonly Dictionary<(string Sid, int Side), Dictionary<string, string>> sectionsByChapter = new();
+    const int ResolveVersion = 2;
+    static readonly Dictionary<(string Sid, int Side), Dictionary<string, (string Checkpoint, int Number)>> placesByChapter = new();
 
-    /// The chapter as installed, a position start's room, and suggestions for the checkpoint and
-    /// credit (from the file name, else from the map).
+    /// The chapter as installed, a position start's room, where the strat's room is on the map, and
+    /// suggestions for the checkpoint and credit (from the file name, else from the map).
     static void Resolve(JournalEntry entry)
     {
         entry.Resolved = ResolveVersion;
         string fileName = Path.GetFileNameWithoutExtension(entry.Path);
         entry.CreditSuggestion = FileNameHints.Credit(fileName);
         (entry.AreaSid, entry.Chapter, entry.CheckpointSuggestion, entry.CheckpointFrom) = (null, null, null, null);
+        (entry.RoomCheckpoint, entry.RoomNumber) = (null, 0);
         if (Area(entry) is not AreaData area || entry.Side >= area.Mode.Length || area.Mode[entry.Side]?.MapData is not MapData map) return;
         entry.AreaSid = area.SID;
         entry.Chapter = Dialog.Clean(area.Name);
         AddStartRoom(entry, map);
 
+        var places = Places(area, entry.Side);
+        if (entry.StratRoom != null && places.TryGetValue(entry.StratRoom, out var place)) (entry.RoomCheckpoint, entry.RoomNumber) = place;
+
         var checkpoints = Checkpoints(area, entry.Side);
         if (FileNameHints.Checkpoint(fileName, checkpoints.Select(c => c.Name)) is string named)
             (entry.CheckpointSuggestion, entry.CheckpointFrom) = (named, "file name");
-        else if (entry.Rooms.Count > 0 && Sections(area, entry.Side).TryGetValue(entry.Rooms[0], out string section))
-            (entry.CheckpointSuggestion, entry.CheckpointFrom) = (section, "map");
+        else if ((entry.StratRoom ?? entry.Rooms.FirstOrDefault()) is string room && places.TryGetValue(room, out var first))
+            (entry.CheckpointSuggestion, entry.CheckpointFrom) = (first.Checkpoint, "map");
     }
 
     /// A chapter side's checkpoints in order, as (first room, name): its start, then the rest.
@@ -148,16 +155,16 @@ public static class StratJournalManager
         return list;
     }
 
-    /// Room → checkpoint for a chapter side, worked out once per game.
-    static Dictionary<string, string> Sections(AreaData area, int side)
+    /// Room → its checkpoint and number there, for a chapter side, worked out once per game.
+    static Dictionary<string, (string Checkpoint, int Number)> Places(AreaData area, int side)
     {
-        if (sectionsByChapter.TryGetValue((area.SID, side), out var sections)) return sections;
+        if (placesByChapter.TryGetValue((area.SID, side), out var places)) return places;
         var rooms = area.Mode[side].MapData.Levels
             .Select(l => new CheckpointMap.Room(l.Name, l.Bounds.X, l.Bounds.Y, l.Bounds.Width, l.Bounds.Height))
             .ToList();
-        sections = CheckpointMap.Build(rooms, Checkpoints(area, side));
-        sectionsByChapter[(area.SID, side)] = sections;
-        return sections;
+        places = CheckpointMap.Places(rooms, Checkpoints(area, side));
+        placesByChapter[(area.SID, side)] = places;
+        return places;
     }
 
     static void WriteExample()
@@ -204,6 +211,20 @@ public static class StratJournalManager
         if (map.GetAt(new Vector2(x, y)) is LevelData level && !entry.Rooms.Contains(level.Name)) entry.Rooms.Insert(0, level.Name);
     }
 
+    /// A strat's chapter side in the game's chapter order, or int.MaxValue when it isn't installed.
+    public static int ChapterOrder(JournalEntry entry) =>
+        entry.AreaSid != null && AreaData.Get(entry.AreaSid) is AreaData area ? area.ID * 3 + entry.Side : int.MaxValue;
+
+    /// Where a strat's checkpoint (JournalRooms.Checkpoint) comes in its chapter side, or
+    /// int.MaxValue when it isn't one of them.
+    public static int CheckpointOrder(JournalEntry entry)
+    {
+        if (entry.AreaSid == null || AreaData.Get(entry.AreaSid) is not AreaData area || entry.Side >= area.Mode.Length || area.Mode[entry.Side] == null)
+            return int.MaxValue;
+        int index = Checkpoints(area, entry.Side).FindIndex(c => string.Equals(c.Name, JournalRooms.Checkpoint(entry), StringComparison.OrdinalIgnoreCase));
+        return index >= 0 ? index : int.MaxValue;
+    }
+
     public static bool InRoom(JournalEntry entry, Session session) =>
         JournalSearch.InRoom(entry, session.Area.SID, (int)session.Area.Mode, session.Level);
 
@@ -211,7 +232,7 @@ public static class StratJournalManager
     public static string CheckpointOf(Session session)
     {
         if (AreaData.Get(session.Area) is not AreaData area || area.Mode[(int)session.Area.Mode]?.MapData == null) return null;
-        return Sections(area, (int)session.Area.Mode).TryGetValue(session.Level, out string name) ? name : null;
+        return Places(area, (int)session.Area.Mode).TryGetValue(session.Level, out var place) ? place.Checkpoint : null;
     }
 
     /// The chapter and side as JournalEntry.ChapterSide names them.

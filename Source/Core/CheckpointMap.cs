@@ -21,29 +21,35 @@ public static class CheckpointMap
     }
 
     /// Room name → checkpoint name. Checkpoints are (first room, name), in order.
-    public static Dictionary<string, string> Build(IReadOnlyList<Room> rooms, IReadOnlyList<(string Room, string Name)> checkpoints)
+    public static Dictionary<string, string> Build(IReadOnlyList<Room> rooms, IReadOnlyList<(string Room, string Name)> checkpoints) =>
+        Places(rooms, checkpoints).ToDictionary(p => p.Key, p => p.Value.Checkpoint);
+
+    /// Room name → its checkpoint and its number there, in the order the walk reaches it (1 is the
+    /// checkpoint's first room, then rooms touching it, and so on): roughly the order they're played.
+    public static Dictionary<string, (string Checkpoint, int Number)> Places(IReadOnlyList<Room> rooms, IReadOnlyList<(string Room, string Name)> checkpoints)
     {
         var byName = new Dictionary<string, Room>();
         foreach (var room in rooms) byName.TryAdd(room.Name, room);
-        var sections = new Dictionary<string, string>();
+        var places = new Dictionary<string, (string, int)>();
         for (int k = 0; k < checkpoints.Count; k++)
         {
-            if (!byName.TryGetValue(checkpoints[k].Room, out var start) || sections.ContainsKey(start.Name)) continue;
+            if (!byName.TryGetValue(checkpoints[k].Room, out var start) || places.ContainsKey(start.Name)) continue;
             var later = checkpoints.Skip(k + 1).Select(c => c.Room).ToHashSet();
             var queue = new Queue<Room>();
             queue.Enqueue(start);
-            sections[start.Name] = checkpoints[k].Name;
+            int number = 0;
+            places[start.Name] = (checkpoints[k].Name, ++number);
             while (queue.Count > 0)
             {
                 var room = queue.Dequeue();
                 foreach (var next in byName.Values)
                 {
-                    if (sections.ContainsKey(next.Name) || later.Contains(next.Name) || !room.Touches(next)) continue;
-                    sections[next.Name] = checkpoints[k].Name;
+                    if (places.ContainsKey(next.Name) || later.Contains(next.Name) || !room.Touches(next)) continue;
+                    places[next.Name] = (checkpoints[k].Name, ++number);
                     queue.Enqueue(next);
                 }
             }
         }
-        return sections;
+        return places;
     }
 }

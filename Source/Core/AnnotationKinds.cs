@@ -103,7 +103,7 @@ public static class AnnotationKinds
     /// Lines about the strat itself, read by the journal: `#@ Strat, name`, `#@ Tags, …`, `#@ Note, …`,
     /// `#@ Category, …`, `#@ Checkpoint, …`, `#@ Credit, …`.
     public static readonly IReadOnlySet<string> Header = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        { "Strat", "Tags", "Note", "Category", "Checkpoint", "Credit" };
+        { "Strat", "Tags", "Note", "Category", "Checkpoint", "Credit", "Date", "Room" };
 
     /// Kinds planned for later phases: accepted now, so files that use them have no errors yet.
     public static readonly IReadOnlySet<string> Planned = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

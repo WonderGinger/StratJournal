@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -21,16 +22,24 @@ public sealed class JournalEntry
     public DateTime Modified { get; set; }
     public string Hash { get; set; } = "";
 
-    /// `#@ Strat, name`, else the file name.
+    /// `#@ Strat, name`, else the file name. Most strats have no name of their own: they're entries
+    /// for a room.
     public string Name { get; set; } = "";
-    /// Whether it has a `#@ Strat` line, which lists it in the journal; files without one are
-    /// drafts (Frame Checker experiments, work in progress) and aren't shown.
+    /// Whether `#@ Strat` gives it a name.
+    public bool Named { get; set; }
+    /// Whether it has a `#@ Strat` line, which lists it in the journal (when it can be watched);
+    /// files without one are drafts (Frame Checker experiments, work in progress) and aren't shown.
     public bool Listed { get; set; }
     public List<string> Tags { get; set; } = new();
     public string Note { get; set; } = "";
     public string Category { get; set; } = "";
     public string Checkpoint { get; set; } = "";
-    public string Credit { get; set; } = "";
+    /// `#@ Credit, a, b`: its authors.
+    public List<string> Credits { get; set; } = new();
+    /// `#@ Date, 2026-12-14`, or "".
+    public string Date { get; set; } = "";
+    /// The room it's about: `#@ Room`, else its one room label; null when neither says.
+    public string StratRoom { get; set; }
     /// The first console load's chapter (an ID or SID) and side (0 A, 1 B, 2 C).
     public string Area { get; set; }
     public int Side { get; set; }
@@ -66,15 +75,22 @@ public sealed class JournalEntry
     /// Where the suggestion came from: "file name" or "map".
     public string CheckpointFrom { get; set; }
     public string CreditSuggestion { get; set; }
+    /// Where StratRoom is on the map: its checkpoint, and the room's number in it (1 is the
+    /// checkpoint's first room; 0 when the map doesn't say).
+    public string RoomCheckpoint { get; set; }
+    public int RoomNumber { get; set; }
     /// Which version of that working-out the entry has; older ones are worked out again.
     public int Resolved { get; set; }
 
     [JsonIgnore] public bool LoadsLevel => Area != null;
+    /// Whether it can be watched here: it loads a chapter that's installed.
+    [JsonIgnore] public bool Watchable => LoadsLevel && Chapter != null;
     /// Whether a `#@ Check, window` needs the Frame Checker results; set while reading the file.
     [JsonIgnore] public bool WantsResults { get; set; }
     /// The checkpoint the file names, else the suggested one, else "".
     [JsonIgnore] public string EffectiveCheckpoint => Checkpoint.Length > 0 ? Checkpoint : CheckpointSuggestion ?? "";
-    [JsonIgnore] public string EffectiveCredit => Credit.Length > 0 ? Credit : CreditSuggestion ?? "";
+    [JsonIgnore] public IReadOnlyList<string> EffectiveCredits =>
+        Credits.Count > 0 ? Credits : CreditSuggestion != null ? new[] { CreditSuggestion } : Array.Empty<string>();
     /// The chapter and side, e.g. "The Summit A", or null when the chapter isn't installed.
     [JsonIgnore] public string ChapterSide => Chapter == null ? null : $"{Chapter} {"ABC"[Math.Clamp(Side, 0, 2)]}";
 }
@@ -157,6 +173,8 @@ public static class JournalIndex
         if (scan.LoadRoom != null) entry.Rooms.Add(scan.LoadRoom);
         entry.Rooms.AddRange(scan.Rooms.Where(r => r != scan.LoadRoom));
 
+        string room = null;
+        int stratLine = 0;
         foreach (var c in scan.Comments)
         {
             var line = AnnotationLine.Parse(c.Text);
@@ -165,9 +183,8 @@ public static class JournalIndex
             switch (line.Kind.ToLowerInvariant())
             {
                 case "strat":
-                    entry.Listed = true;
-                    if (value.Length > 0) entry.Name = value;
-                    else entry.Errors.Add($"line {c.Line}: Strat needs a name");
+                    (entry.Listed, stratLine) = (true, c.Line);
+                    if (value.Length > 0) (entry.Name, entry.Named) = (value, true);
                     break;
                 case "tags":
                     entry.Tags.AddRange(line.Args.Select(t => t.Trim()).Where(t => t.Length > 0));
@@ -182,11 +199,23 @@ public static class JournalIndex
                     entry.Checkpoint = value;
                     break;
                 case "credit":
-                    entry.Credit = value;
+                    entry.Credits.AddRange(line.Args.Select(a => a.Trim()).Where(a => a.Length > 0));
+                    break;
+                case "date":
+                    if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) entry.Date = value;
+                    else entry.Errors.Add($"line {c.Line}: Date \"{value}\" isn't a date like 2026-12-14");
+                    break;
+                case "room":
+                    room = value.StartsWith("lvl_") ? value.Substring(4) : value;
                     break;
 
             }
         }
+        // a listed strat is about one room: the line naming it, else its one room label
+        entry.StratRoom = room ?? (scan.Rooms.Count == 1 ? scan.Rooms[0] : null);
+        if (entry.Listed && entry.StratRoom == null)
+            entry.Errors.Add($"line {stratLine}: say which room it's about with #@ Room, name: it has {(scan.Rooms.Count == 0 ? "no room labels" : $"{scan.Rooms.Count} room labels")}");
+
         // with Read or Repeat the frames here are incomplete: check only what doesn't depend on them
         var timeline = scan.HasIncludes
             ? AnnotationTimeline.Build(scan.Comments, int.MaxValue, f => Math.Max(1, scan.LineLength(f)), _ => scan.Lines)

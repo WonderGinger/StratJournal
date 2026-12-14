@@ -20,9 +20,21 @@ public class StratJournalModule : EverestModule
 #endif
     }
 
-    public override void Load() => StratJournalManager.Load();
+    public override void Load()
+    {
+        StratJournalManager.Load();
+        JournalPages.Load();
+        OuiStratJournal.Load();
+    }
+
     public override void Initialize() => StratJournalManager.Initialize();
-    public override void Unload() => StratJournalManager.Unload();
+
+    public override void Unload()
+    {
+        StratJournalManager.Unload();
+        JournalPages.Unload();
+        OuiStratJournal.Unload();
+    }
 
     public override void CreateModMenuSection(TextMenu menu, bool inGame, FMOD.Studio.EventInstance snapshot)
     {

@@ -17,8 +17,6 @@ public sealed class JournalQuery
     public string Category { get; set; }
     public string Tag { get; set; }
     public string Credit { get; set; }
-    /// True for strats with mistakes, false for strats without.
-    public bool? Mistakes { get; set; }
 
     public bool Matches(JournalEntry e)
     {
@@ -28,14 +26,13 @@ public sealed class JournalQuery
         if (Room != null && !e.Rooms.Contains(Room)) return false;
         if (Category != null && !JournalSearch.Categories(e).Any(c => Same(c, Category))) return false;
         if (Tag != null && !e.Tags.Any(t => Same(t, Tag))) return false;
-        if (Credit != null && !Same(e.EffectiveCredit, Credit)) return false;
-        if (Mistakes is bool mistakes && (e.Errors.Count > 0 || e.ReadError != null) != mistakes) return false;
+        if (Credit != null && !e.EffectiveCredits.Any(c => Same(c, Credit))) return false;
 
         var words = Text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0) return true;
         string haystack = string.Join("\n", new[] { e.Name, System.IO.Path.GetFileNameWithoutExtension(e.Path), e.Note,
-                e.ChapterSide ?? e.Area ?? "", e.EffectiveCheckpoint, e.Category, e.EffectiveCredit }
-            .Concat(e.Tags).Concat(e.Sections.Select(s => s.Name)).Concat(e.Rooms));
+                e.ChapterSide ?? e.Area ?? "", e.EffectiveCheckpoint, e.Category, e.Date }
+            .Concat(e.EffectiveCredits).Concat(e.Tags).Concat(e.Sections.Select(s => s.Name)).Concat(e.Rooms));
         return words.All(w => haystack.Contains(w, StringComparison.OrdinalIgnoreCase));
     }
 

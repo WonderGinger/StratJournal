@@ -18,8 +18,9 @@ public static class DialogIds
     public const string JournalCategoryId = "SJ_CATEGORY";
     public const string JournalTagId = "SJ_TAG";
     public const string JournalCreditId = "SJ_CREDIT";
-    public const string JournalMistakesId = "SJ_MISTAKES";
     public const string QuickMenuKeyId = "SJ_QUICK_MENU_KEY";
     public const string ThisCheckpointId = "SJ_THIS_CHECKPOINT";
     public const string OpenJournalId = "SJ_OPEN_JOURNAL";
+    public const string StratsId = "SJ_STRATS";
+    public const string AnyId = "SJ_ANY";
 }
