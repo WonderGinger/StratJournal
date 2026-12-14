@@ -5,7 +5,6 @@ public static class DialogIds
     public const string JournalId = "SJ_JOURNAL";
     public const string JournalAnnotationsId = "SJ_ANNOTATIONS";
     public const string JournalOpenFolderId = "SJ_OPEN_FOLDER";
-    public const string JournalStopId = "SJ_STOP";
     public const string JournalPausedId = "SJ_PAUSED";
     public const string JournalLoopId = "SJ_LOOP";
     public const string JournalHereId = "SJ_HERE";
@@ -20,4 +19,7 @@ public static class DialogIds
     public const string JournalTagId = "SJ_TAG";
     public const string JournalCreditId = "SJ_CREDIT";
     public const string JournalMistakesId = "SJ_MISTAKES";
+    public const string QuickMenuKeyId = "SJ_QUICK_MENU_KEY";
+    public const string ThisCheckpointId = "SJ_THIS_CHECKPOINT";
+    public const string OpenJournalId = "SJ_OPEN_JOURNAL";
 }

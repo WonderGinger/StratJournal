@@ -2,7 +2,6 @@
 SJ_JOURNAL=                         Strat Journal
 SJ_ANNOTATIONS=                     Show Annotations
 SJ_OPEN_FOLDER=                     Open Journal Folder
-SJ_STOP=                            Stop Watching
 SJ_PAUSED=                          Paused
 SJ_LOOP=                            Loop
 SJ_HERE=                            In This Room
@@ -17,3 +16,6 @@ SJ_CATEGORY=                        Category
 SJ_TAG=                             Tag
 SJ_CREDIT=                          Credit
 SJ_MISTAKES=                        Mistakes
+SJ_QUICK_MENU_KEY=                  Open Strat Journal
+SJ_THIS_CHECKPOINT=                 In This Checkpoint
+SJ_OPEN_JOURNAL=                    Open Journal

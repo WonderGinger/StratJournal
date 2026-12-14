@@ -26,9 +26,9 @@ public class StratJournalModule : EverestModule
 
     public override void CreateModMenuSection(TextMenu menu, bool inGame, FMOD.Studio.EventInstance snapshot)
     {
-        // every setting is SettingIgnore, so base would add nothing: the journal's own submenu
+        // the settings are SettingIgnore and the key binding needs its own screens: the journal's entries
         CreateModMenuSectionHeader(menu, inGame, snapshot);
-        menu.Add(StratJournalMenus.OptionsSubMenu(inGame));
+        StratJournalMenus.AddOptions(menu);
     }
 
     /// A message at the bottom left (SpeedrunTool's popup), and in log.txt.

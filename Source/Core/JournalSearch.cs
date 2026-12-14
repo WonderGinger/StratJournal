@@ -57,4 +57,32 @@ public static class JournalSearch
     /// `#@ Category, ARB, Any%` names two categories.
     public static IEnumerable<string> Categories(JournalEntry e) =>
         e.Category.Split(',').Select(c => c.Trim()).Where(c => c.Length > 0);
+
+    public static bool InChapter(JournalEntry e, string areaSid, int side) => e.AreaSid == areaSid && e.Side == side;
+
+    /// Whether a strat starts in or passes through a room (by its console load, room labels and
+    /// start position).
+    public static bool InRoom(JournalEntry e, string areaSid, int side, string room) =>
+        InChapter(e, areaSid, side) && e.Rooms.Contains(room);
+
+    /// A chapter side's strats, nearest first: in the room, then in the room's checkpoint (null
+    /// when it isn't known), then the rest of the chapter. Each strat is in one list.
+    public static NearbyStrats Nearby(IEnumerable<JournalEntry> entries, string areaSid, int side, string room, string checkpoint)
+    {
+        var nearby = new NearbyStrats();
+        foreach (var e in entries.Where(e => InChapter(e, areaSid, side)))
+        {
+            if (e.Rooms.Contains(room)) nearby.Room.Add(e);
+            else if (checkpoint != null && string.Equals(e.EffectiveCheckpoint, checkpoint, StringComparison.OrdinalIgnoreCase)) nearby.Checkpoint.Add(e);
+            else nearby.Chapter.Add(e);
+        }
+        return nearby;
+    }
+}
+
+public sealed class NearbyStrats
+{
+    public List<JournalEntry> Room { get; } = new();
+    public List<JournalEntry> Checkpoint { get; } = new();
+    public List<JournalEntry> Chapter { get; } = new();
 }

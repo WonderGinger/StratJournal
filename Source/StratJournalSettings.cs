@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Microsoft.Xna.Framework.Input;
 
 namespace Celeste.Mod.StratJournal;
 
@@ -20,4 +21,9 @@ public class StratJournalSettings : EverestModuleSettings
     /// Whether a watched strat plays again when it ends; set in the journal's menu.
     [SettingIgnore]
     public bool Loop { get; set; } = false;
+
+    /// Opens the quick menu in a level; set in the journal's Keyboard and Controller Config.
+    [SettingName(DialogIds.QuickMenuKeyId)]
+    [DefaultButtonBinding(buttons: [], keys: [Keys.N])]
+    public ButtonBinding QuickMenu { get; set; }
 }

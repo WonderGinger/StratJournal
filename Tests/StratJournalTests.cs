@@ -57,6 +57,7 @@ public class StratJournalTests
     [InlineData("#@Text,hi")]
     [InlineData("  #@ Text hi")]
     [InlineData("# @ Text, hi")]  // Celeste Studio types "# " for '#'
+    [InlineData("# @Text, hi")]   // no space needed after '@'
     public void AnnotationsWithOrWithoutTheHash(string text)
     {
         Assert.Equal("Text", Line(text).Kind);
@@ -384,6 +385,51 @@ public class StratJournalTests
         Assert.Equal(new[] { a }, Find(new JournalQuery { Mistakes = false }));
         Assert.Equal(all, Find(new JournalQuery()));
         Assert.Equal(new[] { "Any%", "ARB" }, JournalSearch.Values(all, JournalSearch.Categories));
+    }
+
+    [Fact]
+    public void OnlyAStratLineListsAFile()
+    {
+        var draft = JournalIndex.Parse("#@ Tags, cycle\nconsole load 7 a-00\n   5", "7a draft.tas");
+        var named = JournalIndex.Parse("#@ Strat, Yudrop\nconsole load 7 a-00\n   5", "7a yudrop.tas");
+        var unnamed = JournalIndex.Parse("#@ Strat\nconsole load 7 a-00\n   5", "7a unnamed.tas");
+        Assert.False(draft.Listed);
+        Assert.True(named.Listed);
+        Assert.Equal("Yudrop", named.Name);
+        // listed under its file name, with the mistake shown on its page
+        Assert.True(unnamed.Listed);
+        Assert.Equal("7a unnamed", unnamed.Name);
+        Assert.Single(unnamed.Errors);
+    }
+
+    [Fact]
+    public void NearbyGroupsByRoomThenCheckpointThenChapter()
+    {
+        JournalEntry Strat(string text, string sid, string checkpoint, int side = 0)
+        {
+            var e = JournalIndex.Parse(text, "s.tas");
+            (e.AreaSid, e.Side, e.CheckpointSuggestion) = (sid, side, checkpoint);
+            return e;
+        }
+        var inRoom = Strat("console load 7 a-00\n#lvl_a-01\n   5", "Celeste/7-Summit", "Start");
+        var inCheckpoint = Strat("console load 7 b-00\n   5", "Celeste/7-Summit", "500 m");
+        var inChapter = Strat("console load 7 c-00\n   5", "Celeste/7-Summit", "1000 m");
+        var noCheckpoint = Strat("console load 7 d-00\n   5", "Celeste/7-Summit", null);
+        var otherSide = Strat("console load 7 a-01\n   5", "Celeste/7-Summit", "500 m", side: 1);
+        var otherChapter = Strat("console load 5 a-01\n   5", "Celeste/5-Temple", "500 m");
+        var all = new[] { inRoom, inCheckpoint, inChapter, noCheckpoint, otherSide, otherChapter };
+
+        var nearby = JournalSearch.Nearby(all, "Celeste/7-Summit", 0, "a-01", "500 M");
+        Assert.Equal(new[] { inRoom }, nearby.Room);
+        Assert.Equal(new[] { inCheckpoint }, nearby.Checkpoint);
+        Assert.Equal(new[] { inChapter, noCheckpoint }, nearby.Chapter);
+
+        // a room outside every checkpoint: only the room and the chapter
+        nearby = JournalSearch.Nearby(all, "Celeste/7-Summit", 0, "a-01", null);
+        Assert.Empty(nearby.Checkpoint);
+        Assert.Equal(new[] { inCheckpoint, inChapter, noCheckpoint }, nearby.Chapter);
+        Assert.True(JournalSearch.InRoom(otherSide, "Celeste/7-Summit", 1, "a-01"));
+        Assert.False(JournalSearch.InRoom(otherSide, "Celeste/7-Summit", 0, "a-01"));
     }
 
     [Fact]

@@ -33,6 +33,7 @@ public static class StratJournalManager
     /// The one file Watch plays (see PlaybackFile); Studio can keep it open.
     public static string PlaybackPath => Path.Combine(Everest.PathSettings, "StratJournal", "playback.tas");
 
+    /// The listed strats (with a `#@ Strat` line); the index holds drafts too.
     public static List<JournalEntry> Entries { get; private set; } = new();
     /// The annotations of CelesteTAS's current file, rebuilt after each of its parses.
     public static AnnotationTimeline Timeline { get; private set; } = AnnotationTimeline.Empty;
@@ -99,14 +100,15 @@ public static class StratJournalManager
             Resolve(entry);
             changed = true;
             if (entry.ReadError != null) Logger.Warn(Tag, $"{entry.Path}: {entry.ReadError}");
-            foreach (string error in entry.Errors) Logger.Warn(Tag, $"{entry.Path} {error}");
+            // a draft's mistakes are said when it plays
+            if (entry.Listed) foreach (string error in entry.Errors) Logger.Warn(Tag, $"{entry.Path} {error}");
         }
         if (changed)
         {
             try { JournalCache.Save(IndexPath, entries); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Logger.Warn(Tag, $"Couldn't write {IndexPath}: {e.Message}"); }
         }
-        Entries = entries;
+        Entries = entries.Where(e => e.Listed).ToList();
     }
 
     // ---- working out what the files don't say -------------------------------------------
@@ -202,19 +204,29 @@ public static class StratJournalManager
         if (map.GetAt(new Vector2(x, y)) is LevelData level && !entry.Rooms.Contains(level.Name)) entry.Rooms.Insert(0, level.Name);
     }
 
-    /// Whether a strat starts in or passes through the session's room (by its console load, room
-    /// labels and start position).
     public static bool InRoom(JournalEntry entry, Session session) =>
-        entry.AreaSid == session.Area.SID && entry.Side == (int)session.Area.Mode && entry.Rooms.Contains(session.Level);
+        JournalSearch.InRoom(entry, session.Area.SID, (int)session.Area.Mode, session.Level);
+
+    /// The checkpoint the session's room belongs to, by the map, or null.
+    public static string CheckpointOf(Session session)
+    {
+        if (AreaData.Get(session.Area) is not AreaData area || area.Mode[(int)session.Area.Mode]?.MapData == null) return null;
+        return Sections(area, (int)session.Area.Mode).TryGetValue(session.Level, out string name) ? name : null;
+    }
+
+    /// The chapter and side as JournalEntry.ChapterSide names them.
+    public static string ChapterSide(Session session) =>
+        $"{Dialog.Clean(AreaData.Get(session.Area).Name)} {"ABC"[Math.Clamp((int)session.Area.Mode, 0, 2)]}";
 
     // ---- watching --------------------------------------------------------------------
 
     /// Copies a strat into the playback file and plays it through CelesteTAS, from its start or
     /// fast-forwarding to a section. Its console load takes the game there, closing any menu.
-    public static void Watch(JournalEntry entry, Section? from = null)
+    /// False when it can't start (said in a popup).
+    public static bool Watch(JournalEntry entry, Section? from = null)
     {
-        if (!File.Exists(entry.Path)) { Say($"{entry.Name}: its file is gone"); return; }
-        if (!entry.LoadsLevel) { Say($"{entry.Name}: needs a console load line to watch from here"); return; }
+        if (!File.Exists(entry.Path)) { Say($"{entry.Name}: its file is gone"); return false; }
+        if (!entry.LoadsLevel) { Say($"{entry.Name}: needs a console load line to watch from here"); return false; }
         try
         {
             var lines = PlaybackFile.Build(File.ReadAllLines(entry.Path), Path.GetDirectoryName(Path.GetFullPath(entry.Path)),
@@ -227,12 +239,13 @@ public static class StratJournalManager
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Say($"Couldn't write {PlaybackPath}: {e.Message}");
-            return;
+            return false;
         }
         Watching = entry;
         sawRunning = atEnd = false;
         startFrames = endFrames = 0;
         TasBridge.Play(PlaybackPath);
+        return true;
     }
 
     public static void StopWatching(bool stopTas = true)
@@ -246,6 +259,7 @@ public static class StratJournalManager
     {
         orig(self, gameTime);
         if (TasBridge.TakeParsed()) RebuildTimeline();
+        QuickMenu.Update();
         UpdatePause();
         if (Watching == null) return;
         bool loop = Settings.Loop;

@@ -23,6 +23,9 @@ public sealed class JournalEntry
 
     /// `#@ Strat, name`, else the file name.
     public string Name { get; set; } = "";
+    /// Whether it has a `#@ Strat` line, which lists it in the journal; files without one are
+    /// drafts (Frame Checker experiments, work in progress) and aren't shown.
+    public bool Listed { get; set; }
     public List<string> Tags { get; set; } = new();
     public string Note { get; set; } = "";
     public string Category { get; set; } = "";
@@ -162,6 +165,7 @@ public static class JournalIndex
             switch (line.Kind.ToLowerInvariant())
             {
                 case "strat":
+                    entry.Listed = true;
                     if (value.Length > 0) entry.Name = value;
                     else entry.Errors.Add($"line {c.Line}: Strat needs a name");
                     break;
