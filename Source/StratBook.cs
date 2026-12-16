@@ -12,9 +12,9 @@ namespace Celeste.Mod.StratJournal;
 
 /// The Strat Journal as an open book, from the main menu. The left half has the search, the filters
 /// and the matching rooms under their chapters and checkpoints; the right half has the room under
-/// the cursor: its strats, the chosen one's preview.png, what it is, and Watch. Mouse, keyboard and
-/// controller move the same cursor: hover or the directions select, click or confirm picks, cancel
-/// steps back.
+/// the cursor: its strats, the chosen one's preview (png or jpeg), what it is, and Watch. Mouse,
+/// keyboard and controller move the same cursor: hover or the directions select, click or confirm
+/// picks, cancel steps back.
 public class OuiStratJournal : Oui
 {
     // laid out on the game's journal page (1610 by 1000), from its top left
@@ -22,7 +22,9 @@ public class OuiStratJournal : Oui
     const float LeftX = 50f, RightX = 860f, PaneWidth = 700f;
     const float SearchY = 50f, SearchHeight = 60f, FilterY = 130f, FilterHeight = 40f;
     const float ListY = 310f, RowHeight = 46f, PageBottom = 960f;
-    const float HeaderY = 70f, StratsY = 200f, LabelHeight = 44f, ChoiceHeight = 50f, LineHeight = 38f, PreviewHeight = 400f;
+    // the page has a rule printed across it at 110-116: the room's title sits above it, with the search box
+    const float TitleY = SearchY + SearchHeight / 2f, PlaceY = 150f;
+    const float StratsY = 200f, LabelHeight = 44f, ChoiceHeight = 50f, LineHeight = 38f, PreviewHeight = 400f;
     // previews are decoded no bigger than this
     const int PreviewSize = 1280;
     const int ListRows = (int)((PageBottom - ListY) / RowHeight);
@@ -43,7 +45,7 @@ public class OuiStratJournal : Oui
         public string Value => Index == 0 ? null : Values[Index - 1];
     }
 
-    sealed record Row(RowKind Kind, string Text, string Small, string Count, RoomStrats Room, string Place);
+    sealed record Row(RowKind Kind, string Text, string Count, RoomStrats Room, string Place);
 
     readonly JournalQuery query = new();
     readonly List<Filter> filters = new();
@@ -54,8 +56,10 @@ public class OuiStratJournal : Oui
 
     // the right half: the room, its strats, the chosen one's details and choices
     RoomStrats room;
-    string roomPlace, roomTitle, roomSmall, stratTitle;
+    string roomPlace, roomTitle, stratTitle;
     List<string> labels = new();
+    // "Author Mode" while it's on, drawn on the left page; null otherwise
+    string authorMode;
     readonly List<string> lines = new();
     readonly List<(string Label, Section? From)> choices = new();
     int strat, right;
@@ -102,6 +106,7 @@ public class OuiStratJournal : Oui
     {
         StratJournalManager.Reload();
         all = StratJournalManager.Entries;
+        authorMode = StratJournalManager.AuthorMode ? Dialog.Clean(DialogIds.AuthorModeId) : null;
         BuildFilters();
         Refresh();
         zone = row >= 0 ? Zone.List : Zone.Search;
@@ -167,7 +172,6 @@ public class OuiStratJournal : Oui
         var chapters = JournalRooms.Group(all, StratJournalManager.ChapterOrder, StratJournalManager.CheckpointOrder).Select(c => c.Chapter).ToList();
         AddFilter(DialogIds.JournalChapterId, chapters, (q, v) => q.Chapter = v);
         AddFilter(DialogIds.JournalCategoryId, JournalSearch.Values(all, JournalSearch.Categories), (q, v) => q.Category = v);
-        AddFilter(DialogIds.JournalCreditId, JournalSearch.Values(all, e => e.EffectiveCredits), (q, v) => q.Credit = v);
     }
 
     void AddFilter(string dialogId, List<string> values, Action<JournalQuery, string> set)
@@ -196,16 +200,15 @@ public class OuiStratJournal : Oui
         rows.Clear();
         foreach (var chapter in JournalRooms.Group(JournalSearch.Find(all, query), StratJournalManager.ChapterOrder, StratJournalManager.CheckpointOrder))
         {
-            rows.Add(new Row(RowKind.Chapter, chapter.Chapter, null, null, null, null));
+            rows.Add(new Row(RowKind.Chapter, chapter.Chapter, null, null, null));
             foreach (var checkpoint in chapter.Checkpoints)
             {
-                if (checkpoint.Checkpoint.Length > 0) rows.Add(new Row(RowKind.Checkpoint, checkpoint.Checkpoint, null, null, null, null));
+                if (checkpoint.Checkpoint.Length > 0) rows.Add(new Row(RowKind.Checkpoint, checkpoint.Checkpoint, null, null, null));
                 string place = checkpoint.Checkpoint.Length > 0 ? $"{chapter.Chapter} · {checkpoint.Checkpoint}" : chapter.Chapter;
                 foreach (var r in checkpoint.Rooms)
                 {
-                    string title = r.Number > 0 ? $"{Dialog.Clean(DialogIds.JournalRoomId)} {r.Number}" : r.Room;
                     string count = r.Strats.Count == 1 ? "1 strat" : $"{r.Strats.Count} strats";
-                    rows.Add(new Row(RowKind.Room, title, r.Number > 0 ? r.Room : null, count, r, place));
+                    rows.Add(new Row(RowKind.Room, r.Room, count, r, place));
                 }
             }
         }
@@ -227,8 +230,10 @@ public class OuiStratJournal : Oui
         if (r != null)
         {
             EnsureVisible(row);
-            (roomPlace, roomTitle, roomSmall) = (r.Place, r.Text, r.Small);
+            (roomPlace, roomTitle) = (r.Place, r.Text);
             labels = JournalRooms.Labels(room.Strats);
+            for (int i = 0; i < labels.Count; i++)
+                if (room.Strats[i].Local) labels[i] += $" ({Dialog.Clean(DialogIds.LocalId)})";
         }
         else labels = new List<string>();
         right = 0;
@@ -246,8 +251,9 @@ public class OuiStratJournal : Oui
         stratTitle = null;
         if (room == null) return;
         var e = room.Strats[index];
-        SetPreview(Path.Combine(Path.GetDirectoryName(e.Path) ?? "", "preview.png"));
+        SetPreview(PreviewFile(Path.GetDirectoryName(e.Path) ?? ""));
         if (e.Named) stratTitle = e.Name;
+        if (e.Local) lines.Add(Dialog.Clean(DialogIds.LocalNoteId));
         foreach (string about in About(e))
             lines.AddRange(ActiveFont.FontSize.AutoNewline(about, (int)(PaneWidth / 0.5f)).Split('\n'));
         choices.Add((Dialog.Clean(DialogIds.JournalWatchId), null));
@@ -266,13 +272,24 @@ public class OuiStratJournal : Oui
             if (line.Length > 0) yield return line;
     }
 
+    // the first of these beside a strat is its preview
+    static readonly string[] PreviewNames = { "preview.png", "preview.jpg", "preview.jpeg" };
+
+    static string PreviewFile(string folder)
+    {
+        foreach (string name in PreviewNames)
+            if (File.Exists(Path.Combine(folder, name))) return Path.Combine(folder, name);
+        return null;
+    }
+
     void SetPreview(string path)
     {
         if (path == previewPath) return;
         previewPath = path;
         preview?.Dispose();
         preview = null;
-        previewLoad = path != null && File.Exists(path) ? Task.Run(() => Decode(path)) : null;
+        // FNA decodes PNG and JPEG alike
+        previewLoad = path != null ? Task.Run(() => Decode(path)) : null;
     }
 
     static (string, int, int, byte[]) Decode(string path)
@@ -321,29 +338,32 @@ public class OuiStratJournal : Oui
             case Zone.Search:
                 if (Input.MenuConfirm.Pressed) StartTyping();
                 else if (Input.MenuDown.Pressed) Focus(Zone.Filters, 0);
-                else if (Input.MenuCancel.Pressed) Close();
+                else if (Back) { if (text.Length > 0) ClearSearch(); else Close(); }
                 break;
             case Zone.Filters:
                 if (Input.MenuUp.Pressed) Focus(filter > 0 ? Zone.Filters : Zone.Search, filter - 1);
                 else if (Input.MenuDown.Pressed) { if (filter < filters.Count - 1) Focus(Zone.Filters, filter + 1); else if (row >= 0) Focus(Zone.List, 0); }
                 else if (Input.MenuLeft.Pressed) Turn(filters[filter], -1);
                 else if (Input.MenuRight.Pressed || Input.MenuConfirm.Pressed) Turn(filters[filter], 1);
-                else if (Input.MenuCancel.Pressed) Close();
+                else if (Back) Close();
                 break;
             case Zone.List:
                 if (Input.MenuUp.Pressed) { if (!MoveRow(-1)) Focus(Zone.Filters, filters.Count - 1); }
                 else if (Input.MenuDown.Pressed) MoveRow(1);
                 else if ((Input.MenuRight.Pressed || Input.MenuConfirm.Pressed) && room != null) Focus(Zone.Right, 0);
-                else if (Input.MenuCancel.Pressed) Close();
+                else if (Back) Close();
                 break;
             case Zone.Right:
                 if (Input.MenuUp.Pressed && right > 0) SetRight(right - 1);
                 else if (Input.MenuDown.Pressed && right < RightCount - 1) SetRight(right + 1);
                 else if (Input.MenuConfirm.Pressed) Pick();
-                else if (Input.MenuLeft.Pressed || Input.MenuCancel.Pressed) Focus(Zone.List, 0);
+                else if (Input.MenuLeft.Pressed || Back) Focus(Zone.List, 0);
                 break;
         }
     }
+
+    // cancel, or the Escape key
+    static bool Back => Input.MenuCancel.Pressed || Input.ESC.Pressed;
 
     void Focus(Zone to, int index)
     {
@@ -527,13 +547,21 @@ public class OuiStratJournal : Oui
         }
         if (Input.MenuConfirm.Pressed && row >= 0) { StopTyping(); Focus(Zone.List, 0); }
         else if (Input.MenuDown.Pressed) { StopTyping(); Focus(Zone.Filters, 0); }
-        else if (Input.MenuCancel.Pressed || Input.MenuConfirm.Pressed) StopTyping();
+        else if (Back && text.Length > 0) ClearSearch();
+        else if (Back || Input.MenuConfirm.Pressed) StopTyping();
     }
 
     void Search()
     {
         query.Text = text;
         Refresh();
+    }
+
+    void ClearSearch()
+    {
+        text = "";
+        Audio.Play(SFX.ui_main_rename_entry_backspace);
+        Search();
     }
 
     // ---- drawing ---------------------------------------------------------------------------
@@ -552,12 +580,13 @@ public class OuiStratJournal : Oui
     void RenderLeft(Vector2 page)
     {
         // the search box
+        if (authorMode != null) Fit(authorMode, page + new Vector2(LeftX, SearchY / 2f), 0.45f, PaneWidth, Faint);
         var box = page + new Vector2(LeftX, SearchY);
         if (zone == Zone.Search) Draw.Rect(box.X, box.Y, PaneWidth, SearchHeight, typing ? Cursor : Chosen);
         Draw.HollowRect(box.X, box.Y, PaneWidth, SearchHeight, Faint);
         var textAt = box + new Vector2(20f, SearchHeight / 2f);
         if (text.Length > 0 || typing) ActiveFont.Draw(typing ? text + "_" : text, textAt, new Vector2(0f, 0.5f), Vector2.One * 0.6f, Ink);
-        else ActiveFont.Draw(Dialog.Clean(DialogIds.JournalSearchId), textAt, new Vector2(0f, 0.5f), Vector2.One * 0.6f, Faint);
+        else Fit(Dialog.Clean(DialogIds.JournalSearchHintId), textAt, 0.6f, PaneWidth - 40f, Faint);
 
         for (int i = 0; i < filters.Count; i++)
         {
@@ -587,8 +616,7 @@ public class OuiStratJournal : Oui
                     break;
                 default:
                     if (i == row) Draw.Rect(at.X, at.Y - RowHeight / 2f + 2f, PaneWidth, RowHeight - 4f, zone == Zone.List ? Cursor : Chosen);
-                    float width = Fit(r.Text, at + new Vector2(40f, 0f), 0.55f, PaneWidth - 300f, Body);
-                    if (r.Small != null) ActiveFont.Draw(r.Small, at + new Vector2(56f + width, 2f), new Vector2(0f, 0.5f), Vector2.One * 0.4f, Faint);
+                    Fit(r.Text, at + new Vector2(40f, 0f), 0.55f, PaneWidth - 200f, Body);
                     ActiveFont.Draw(r.Count, at + new Vector2(PaneWidth - 20f, 0f), new Vector2(1f, 0.5f), Vector2.One * 0.45f, Faint);
                     break;
             }
@@ -603,10 +631,8 @@ public class OuiStratJournal : Oui
     void RenderRight(Vector2 page)
     {
         if (room == null) return;
-        Fit(roomPlace, page + new Vector2(RightX, HeaderY), 0.5f, PaneWidth, Faint);
-        float width = Fit(roomTitle, page + new Vector2(RightX, HeaderY + 55f), 1f, PaneWidth - 160f, Ink);
-        if (roomSmall != null) ActiveFont.Draw(roomSmall, page + new Vector2(RightX + width + 20f, HeaderY + 62f), new Vector2(0f, 0.5f), Vector2.One * 0.5f, Faint);
-        Draw.Rect(page.X + RightX, page.Y + HeaderY + 100f, PaneWidth, 2f, Rule);
+        Fit(roomTitle, page + new Vector2(RightX, TitleY), 0.8f, PaneWidth, Ink);
+        Fit(roomPlace, page + new Vector2(RightX, PlaceY), 0.5f, PaneWidth, Faint);
 
         for (int i = 0; i < LabelCount; i++)
         {

@@ -21,6 +21,8 @@ public sealed class JournalEntry
     public long Size { get; set; }
     public DateTime Modified { get; set; }
     public string Hash { get; set; } = "";
+    /// From an author's working copy, read in Author Mode (JournalSources).
+    [JsonIgnore] public bool Local { get; set; }
 
     /// `#@ Strat, name`, else the file name. Most strats have no name of their own: they're entries
     /// for a room.
@@ -75,10 +77,8 @@ public sealed class JournalEntry
     /// Where the suggestion came from: "file name" or "map".
     public string CheckpointFrom { get; set; }
     public string CreditSuggestion { get; set; }
-    /// Where StratRoom is on the map: its checkpoint, and the room's number in it (1 is the
-    /// checkpoint's first room; 0 when the map doesn't say).
+    /// The checkpoint StratRoom is in on the map, or null.
     public string RoomCheckpoint { get; set; }
-    public int RoomNumber { get; set; }
     /// Which version of that working-out the entry has; older ones are worked out again.
     public int Resolved { get; set; }
 

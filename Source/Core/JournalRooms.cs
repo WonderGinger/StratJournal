@@ -5,7 +5,7 @@ using System.Linq;
 namespace Celeste.Mod.StratJournal;
 
 /// The strats as the book lists them: chapter sides in the game's order, then their checkpoints in
-/// order, then their rooms by number on the map, each room with its strats.
+/// order, then their rooms by name, each room with its strats.
 public static class JournalRooms
 {
     /// chapterOrder and checkpointOrder place a strat (int.MaxValue when unknown).
@@ -21,9 +21,8 @@ public static class JournalRooms
                 .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(checkpoint => new CheckpointRooms(checkpoint.Key, checkpoint
                     .GroupBy(Room)
-                    .OrderBy(g => g.First().RoomNumber > 0 ? g.First().RoomNumber : int.MaxValue)
-                    .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-                    .Select(room => new RoomStrats(room.Key, room.First().RoomNumber, room
+                    .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(room => new RoomStrats(room.Key, room
                         .OrderBy(e => e.Named ? 0 : 1)
                         .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
                         .ThenBy(e => e.Path, StringComparer.OrdinalIgnoreCase)
@@ -33,8 +32,9 @@ public static class JournalRooms
             .ToList();
     }
 
-    /// The checkpoint its room is in on the map, else the one it names or is suggested.
-    public static string Checkpoint(JournalEntry e) => e.RoomCheckpoint ?? e.EffectiveCheckpoint;
+    /// The checkpoint the file names, else the one its room is in on the map, else the suggested one.
+    public static string Checkpoint(JournalEntry e) =>
+        e.Checkpoint.Length > 0 ? e.Checkpoint : e.RoomCheckpoint ?? e.EffectiveCheckpoint;
 
     /// Its own room, else the first it goes through.
     public static string Room(JournalEntry e) => e.StratRoom ?? e.Rooms.FirstOrDefault() ?? "";
@@ -64,5 +64,4 @@ public static class JournalRooms
 
 public sealed record ChapterRooms(string Chapter, List<CheckpointRooms> Checkpoints);
 public sealed record CheckpointRooms(string Checkpoint, List<RoomStrats> Rooms);
-/// Number: the room's place in its checkpoint on the map, 0 when unknown.
-public sealed record RoomStrats(string Room, int Number, List<JournalEntry> Strats);
+public sealed record RoomStrats(string Room, List<JournalEntry> Strats);

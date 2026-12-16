@@ -17,6 +17,5 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Source\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
-    <EmbeddedResource Include="..\Source\Examples\*.tas" Link="Examples\%(Filename)%(Extension)" LogicalName="StratJournal.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

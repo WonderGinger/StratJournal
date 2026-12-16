@@ -6,7 +6,8 @@ namespace Celeste.Mod.StratJournal;
 
 /// What a search asks for. An empty field matches every strat. The text matches when each of its
 /// words is somewhere in the name, file name, note, tags, sections, rooms, chapter, checkpoint,
-/// category or credit.
+/// category, date or credit; "after:2026-06" and "before:2026-06-15" match dated strats from that
+/// day (or month, or year) on, or before it.
 public sealed class JournalQuery
 {
     public string Text { get; set; } = "";
@@ -15,8 +16,6 @@ public sealed class JournalQuery
     public string Checkpoint { get; set; }
     public string Room { get; set; }
     public string Category { get; set; }
-    public string Tag { get; set; }
-    public string Credit { get; set; }
 
     public bool Matches(JournalEntry e)
     {
@@ -25,15 +24,24 @@ public sealed class JournalQuery
         // room names are case-sensitive in Celeste
         if (Room != null && !e.Rooms.Contains(Room)) return false;
         if (Category != null && !JournalSearch.Categories(e).Any(c => Same(c, Category))) return false;
-        if (Tag != null && !e.Tags.Any(t => Same(t, Tag))) return false;
-        if (Credit != null && !e.EffectiveCredits.Any(c => Same(c, Credit))) return false;
 
         var words = Text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0) return true;
         string haystack = string.Join("\n", new[] { e.Name, System.IO.Path.GetFileNameWithoutExtension(e.Path), e.Note,
                 e.ChapterSide ?? e.Area ?? "", e.EffectiveCheckpoint, e.Category, e.Date }
             .Concat(e.EffectiveCredits).Concat(e.Tags).Concat(e.Sections.Select(s => s.Name)).Concat(e.Rooms));
-        return words.All(w => haystack.Contains(w, StringComparison.OrdinalIgnoreCase));
+        return words.All(w =>
+            DateBound(w, "after:") is string after ? e.Date.Length > 0 && string.CompareOrdinal(e.Date, after) >= 0
+            : DateBound(w, "before:") is string before ? e.Date.Length > 0 && string.CompareOrdinal(e.Date, before) < 0
+            : haystack.Contains(w, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // "after:2026-06" → "2026-06": a year, month or day, which compare as text with yyyy-MM-dd dates
+    static string DateBound(string word, string prefix)
+    {
+        if (!word.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        string bound = word.Substring(prefix.Length);
+        return bound.Length is 4 or 7 or 10 && bound.All(c => char.IsAsciiDigit(c) || c == '-') ? bound : null;
     }
 
     static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

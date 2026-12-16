@@ -4,7 +4,6 @@ public static class DialogIds
 {
     public const string JournalId = "SJ_JOURNAL";
     public const string JournalAnnotationsId = "SJ_ANNOTATIONS";
-    public const string JournalOpenFolderId = "SJ_OPEN_FOLDER";
     public const string JournalPausedId = "SJ_PAUSED";
     public const string JournalLoopId = "SJ_LOOP";
     public const string JournalHereId = "SJ_HERE";
@@ -16,11 +15,25 @@ public static class DialogIds
     public const string JournalCheckpointId = "SJ_CHECKPOINT";
     public const string JournalRoomId = "SJ_ROOM";
     public const string JournalCategoryId = "SJ_CATEGORY";
-    public const string JournalTagId = "SJ_TAG";
-    public const string JournalCreditId = "SJ_CREDIT";
+    public const string JournalSearchHintId = "SJ_SEARCH_HINT";
     public const string QuickMenuKeyId = "SJ_QUICK_MENU_KEY";
     public const string ThisCheckpointId = "SJ_THIS_CHECKPOINT";
     public const string OpenJournalId = "SJ_OPEN_JOURNAL";
     public const string StratsId = "SJ_STRATS";
     public const string AnyId = "SJ_ANY";
+    public const string PlaybackKeysId = "SJ_PLAYBACK_KEYS";
+    public const string PlayPauseId = "SJ_PLAY_PAUSE";
+    public const string StepForwardId = "SJ_STEP_FORWARD";
+    public const string StepBackId = "SJ_STEP_BACK";
+    public const string FasterId = "SJ_FASTER";
+    public const string SlowerId = "SJ_SLOWER";
+    public const string RestartId = "SJ_RESTART";
+    public const string StopId = "SJ_STOP";
+    public const string FrameId = "SJ_FRAME";
+    public const string SpeedId = "SJ_SPEED";
+    public const string AuthorTimingId = "SJ_AUTHOR_TIMING";
+    public const string PlayingId = "SJ_PLAYING";
+    public const string AuthorModeId = "SJ_AUTHOR_MODE";
+    public const string LocalId = "SJ_LOCAL";
+    public const string LocalNoteId = "SJ_LOCAL_NOTE";
 }

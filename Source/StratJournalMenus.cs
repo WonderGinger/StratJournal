@@ -23,6 +23,10 @@ public static class StratJournalMenus
             .Change(on => { Settings.Annotations = on; StratJournalModule.Instance.SaveSettings(); }));
         options.Add(new TextMenu.OnOff(Dialog.Clean(DialogIds.JournalLoopId), Settings.Loop)
             .Change(on => { Settings.Loop = on; StratJournalModule.Instance.SaveSettings(); }));
+        // only for authors: those with working copies
+        if (Settings.Folders.Exists(f => !string.IsNullOrWhiteSpace(f)))
+            options.Add(new TextMenu.OnOff(Dialog.Clean(DialogIds.AuthorModeId), Settings.AuthorMode)
+                .Change(on => { Settings.AuthorMode = on; StratJournalModule.Instance.SaveSettings(); StratJournalManager.Reload(); }));
         options.Add(Button(Dialog.Clean(DialogIds.OpenJournalId), () => OpenOver(options, back =>
         {
             var page = JournalPage(options.Scene, close: null, leaving: null);
@@ -30,8 +34,29 @@ public static class StratJournalMenus
             options.Scene.Add(page);
         })));
         // the quick menu's key, in Everest's own binding screens
-        options.Add(Button(Dialog.Clean("options_keyconfig"), () => OpenBindings(options, new ModuleSettingsKeyboardConfigUI(StratJournalModule.Instance))));
-        options.Add(Button(Dialog.Clean("options_btnconfig"), () => OpenBindings(options, new ModuleSettingsButtonConfigUI(StratJournalModule.Instance))));
+        options.Add(Button(Dialog.Clean("options_keyconfig"), () => OpenBindings(options, new KeyboardBindings())));
+        options.Add(Button(Dialog.Clean("options_btnconfig"), () => OpenBindings(options, new ControllerBindings())));
+    }
+
+    // the journal's binding screens: resetting copies the game's bindings into the playback controls again
+    sealed class KeyboardBindings() : ModuleSettingsKeyboardConfigUI(StratJournalModule.Instance)
+    {
+        public override void Reset()
+        {
+            base.Reset();
+            StratJournalModule.Settings.RecopyPlaybackKeyboard();
+            Reload(Selection);
+        }
+    }
+
+    sealed class ControllerBindings() : ModuleSettingsButtonConfigUI(StratJournalModule.Instance)
+    {
+        public override void Reset()
+        {
+            base.Reset();
+            StratJournalModule.Settings.RecopyPlaybackController();
+            Reload(Selection);
+        }
     }
 
     static void OpenBindings(TextMenu options, TextMenu config)
@@ -44,7 +69,7 @@ public static class StratJournalMenus
     }
 
     /// The journal: in a level, the strats nearest the player (this room, this checkpoint, the rest
-    /// of the chapter side); elsewhere, every strat by folder. Then Search and the folder. close
+    /// of the chapter side); elsewhere, every strat by chapter side. Then Search. close
     /// is what Esc does (set by the caller when null); leaving is called once a strat starts playing.
     internal static TextMenu JournalPage(Scene scene, Action close, Action leaving)
     {
@@ -76,14 +101,11 @@ public static class StratJournalMenus
         }
         else
         {
-            // the journal folder's own strats first, without a heading; each extra folder under its name
-            foreach (var folder in entries.GroupBy(e => e.Folder))
-                Group(folder.Key.Length > 0 ? folder.Key : null, folder);
+            foreach (var chapter in entries.GroupBy(e => e.ChapterSide))
+                Group(chapter.Key, chapter);
             if (entries.Count == 0) page.Add(new TextMenu.SubHeader("No strats yet", false));
         }
 
-        page.Add(new TextMenu.SubHeader("", false));
-        page.Add(Button(Dialog.Clean(DialogIds.JournalOpenFolderId), StratJournalManager.OpenFolder));
         page.Selection = page.Items.FindIndex(i => i.Hoverable && !i.Disabled);
         return page;
     }
@@ -115,7 +137,7 @@ public static class StratJournalMenus
         menu.OnESC = menu.OnCancel = menu.OnPause = () => { menu.RemoveSelf(); back(); };
         menu.Add(new TextMenu.Header(Dialog.Clean(DialogIds.JournalSearchId)));
 
-        var text = new TextMenuExt.TextBox { PlaceholderText = "Names, notes, tags, rooms..." };
+        var text = new TextMenuExt.TextBox { PlaceholderText = Dialog.Clean(DialogIds.JournalSearchHintId) };
         menu.Add(text);
 
         var count = new TextMenu.SubHeader("", false);
@@ -142,14 +164,10 @@ public static class StratJournalMenus
         var chapters = JournalSearch.Values(entries, e => new[] { e.ChapterSide });
         var checkpoints = JournalSearch.Values(entries, e => new[] { e.EffectiveCheckpoint });
         var categories = JournalSearch.Values(entries, JournalSearch.Categories);
-        var tags = JournalSearch.Values(entries, e => e.Tags);
-        var credits = JournalSearch.Values(entries, e => e.EffectiveCredits);
         query.Chapter = Kept(query.Chapter, chapters);
         query.Checkpoint = Kept(query.Checkpoint, checkpoints);
         query.Room = Kept(query.Room, Rooms(entries, query.Chapter));
         query.Category = Kept(query.Category, categories);
-        query.Tag = Kept(query.Tag, tags);
-        query.Credit = Kept(query.Credit, credits);
 
         TextMenu.Option<string> rooms = null;
         menu.Add(Filter(DialogIds.JournalChapterId, chapters, query.Chapter, v =>
@@ -162,8 +180,6 @@ public static class StratJournalMenus
         menu.Add(Filter(DialogIds.JournalCheckpointId, checkpoints, query.Checkpoint, v => { query.Checkpoint = v; Refresh(); }));
         menu.Add(rooms = Filter(DialogIds.JournalRoomId, Rooms(entries, query.Chapter), query.Room, v => { query.Room = v; Refresh(); }));
         menu.Add(Filter(DialogIds.JournalCategoryId, categories, query.Category, v => { query.Category = v; Refresh(); }));
-        menu.Add(Filter(DialogIds.JournalTagId, tags, query.Tag, v => { query.Tag = v; Refresh(); }));
-        menu.Add(Filter(DialogIds.JournalCreditId, credits, query.Credit, v => { query.Credit = v; Refresh(); }));
 
         menu.Add(count);
         menu.Add(Button(Dialog.Clean(DialogIds.JournalBackId), () => { menu.RemoveSelf(); back(); }));

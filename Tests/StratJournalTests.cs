@@ -207,6 +207,41 @@ public class StratJournalTests
         Assert.Equal(new[] { 2, 7 }, scan.Comments.Select(c => c.Line));
         Assert.True(scan.HasIncludes);
         Assert.Equal(3, scan.LineLength(7));
+        Assert.Null(scan.SaveStateFrame);
+    }
+
+    [Fact]
+    public void WorkingCopiesStandInForPublishedStratsAtTheSamePath()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "sources");
+        string published = Path.Combine(root, "fetched"), working = Path.Combine(root, "repo");
+        JournalEntry At(string folder, string file) => new() { Path = Path.Combine(folder, file) };
+        var entries = new List<JournalEntry>
+        {
+            At(published, "strats/4a/old-trail/c-09_a/a.tas"),
+            At(published, "strats/4a/old-trail/c-09_a/hyper.tas"),
+            At(published, "strats/7a/1500m/d-01c_b/b.tas"),
+            At(published, "top.tas"),
+            At(working, "strats/4a/old-trail/c-09_a/a-renamed.tas"),
+            At(working, "strats/5a/start/a-00_new/new.tas"),
+            At(working, "top.tas"),
+            At(Path.Combine(root, "journal"), "mine.tas"),
+        };
+        var shown = JournalSources.Shadow(entries, published, new[] { working });
+        // the whole strat folder is replaced, variations too; files at the top replace nothing
+        Assert.Equal(entries.Skip(2), shown);
+        Assert.Equal(new[] { false, false, true, true, true, false }, shown.Select(e => e.Local));
+        // without working copies (Author Mode off) everything published shows, nothing local
+        Assert.Equal(entries.Count, JournalSources.Shadow(entries, published, Array.Empty<string>()).Count);
+        Assert.DoesNotContain(entries, e => e.Local);
+        Assert.Null(JournalSources.StratFolder(working, Path.Combine(published, "x.tas")));
+    }
+
+    [Fact]
+    public void ScanFindsTheFirstSavestateBreakpoint()
+    {
+        Assert.Equal(7, TasScan.Read("s.tas", "   5,R\n#***S\n  2\n***!S0.5\n  3\n***S\n  1").SaveStateFrame);
+        Assert.Equal(10, TasScan.Read("s.tas", "   5,R\n***\n  5\n  ***s\n  1").SaveStateFrame);
     }
 
     [Fact]
@@ -363,6 +398,25 @@ public class StratJournalTests
     }
 
     [Fact]
+    public void RoomsJoinWhereTheirEdgesOpen()
+    {
+        // 2 by 2 tiles, a row per line
+        static CheckpointMap.Room Room(string name, int x, int y, string solids, int height = 16) =>
+            new(name, x, y, 16, height, CheckpointMap.Room.Rows(solids));
+        var rooms = new[]
+        {
+            Room("s0", 0, 0, "00\n00"),
+            Room("open", 16, 0, "00\n11"),     // air beside s0's top row
+            Room("walled", 0, 16, "11\n00"),   // solid under s0
+            Room("gap", 32, 4, "00\n00", 12),  // a short room leaves a gap the game doesn't
+        };
+        var sections = CheckpointMap.Build(rooms, new[] { ("s0", "Start") });
+        Assert.Equal("Start", sections["open"]);
+        Assert.Equal("Start", sections["gap"]);
+        Assert.False(sections.ContainsKey("walled"));
+    }
+
+    [Fact]
     public void SearchFiltersAndText()
     {
         var a = JournalIndex.Parse("#@ Tags, cycle, tech\n#@ Category, ARB, Any%\n#@ Credit, someone\nconsole load 7 a-00\n#lvl_a-01\n   5", "7a 1500m yudrop.tas");
@@ -381,8 +435,8 @@ public class StratJournalTests
         Assert.Equal(new[] { a }, Find(new JournalQuery { Checkpoint = "1500 m" }));
         Assert.Equal(new[] { a }, Find(new JournalQuery { Room = "a-01" }));
         Assert.Equal(new[] { a }, Find(new JournalQuery { Category = "any%" }));
-        Assert.Equal(new[] { a }, Find(new JournalQuery { Tag = "TECH" }));
-        Assert.Equal(new[] { b }, Find(new JournalQuery { Credit = "author" }));
+        Assert.Equal(new[] { a }, Find(new JournalQuery { Text = "TECH" }));
+        Assert.Equal(new[] { b }, Find(new JournalQuery { Text = "author" }));
         Assert.Equal(all, Find(new JournalQuery()));
         Assert.Equal(new[] { "Any%", "ARB" }, JournalSearch.Values(all, JournalSearch.Categories));
     }
@@ -423,30 +477,43 @@ public class StratJournalTests
         Assert.Equal("2026-12-14", e.Date);
         Assert.Equal(new[] { "a", "b", "c" }, e.Credits);
         Assert.Single(JournalIndex.Parse("#@ Date, 14/12/2026\n   5", "s.tas").Errors);
-        Assert.Equal(new[] { e }, JournalSearch.Find(new[] { e }, new JournalQuery { Credit = "B" }));
+        Assert.Equal(new[] { e }, JournalSearch.Find(new[] { e }, new JournalQuery { Text = "b" }));
+
+        // dates: from a day, month or year on, or before it; undated strats match neither
+        var undated = JournalIndex.Parse("   5", "u.tas");
+        List<JournalEntry> Dated(string text) => JournalSearch.Find(new[] { e, undated }, new JournalQuery { Text = text });
+        Assert.Equal(new[] { e }, Dated("after:2026-12-14"));
+        Assert.Equal(new[] { e }, Dated("after:2026-12"));
+        Assert.Empty(Dated("after:2026-12-15"));
+        Assert.Equal(new[] { e }, Dated("before:2027"));
+        Assert.Empty(Dated("before:2026-12"));
+        Assert.Empty(Dated("after:2026 before:2026-12-14"));
     }
 
     [Fact]
-    public void RoomsGroupByChapterCheckpointAndMapNumber()
+    public void RoomsGroupByChapterAndCheckpoint()
     {
-        JournalEntry Strat(string text, string chapter, int order, string checkpoint, int number)
+        JournalEntry Strat(string text, string chapter, int order, string checkpoint)
         {
             var e = JournalIndex.Parse("#@ Strat" + text, "s.tas");
-            (e.Chapter, e.Resolved, e.RoomCheckpoint, e.RoomNumber) = (chapter, order, checkpoint, number);
+            (e.Chapter, e.Resolved, e.RoomCheckpoint) = (chapter, order, checkpoint);
             return e;
         }
-        var late = Strat("\n#lvl_c-09\n   5", "Golden Ridge", 4, "Old Trail", 5);
-        var early = Strat("\n#lvl_c-02\n   5", "Golden Ridge", 4, "Old Trail", 2);
-        var sameRoom = Strat(", Named one\n#lvl_c-09\n   5", "Golden Ridge", 4, "Old Trail", 5);
-        var start = Strat("\n#lvl_a-00\n   5", "Golden Ridge", 4, "Start", 1);
-        var city = Strat("\n#lvl_1\n   5", "Forsaken City", 1, "Start", 1);
+        var late = Strat("\n#lvl_c-09\n   5", "Golden Ridge", 4, "Old Trail");
+        var early = Strat("\n#lvl_c-02\n   5", "Golden Ridge", 4, "Old Trail");
+        var sameRoom = Strat(", Named one\n#lvl_c-09\n   5", "Golden Ridge", 4, "Old Trail");
+        var start = Strat("\n#lvl_a-00\n   5", "Golden Ridge", 4, "Start");
+        var city = Strat("\n#lvl_1\n   5", "Forsaken City", 1, "Start");
+        // the file's own checkpoint wins over the map's
+        var named = Strat("\n#@ Checkpoint, Start\n#lvl_c-04\n   5", "Golden Ridge", 4, "Old Trail");
         var order = new Dictionary<string, int> { ["Start"] = 0, ["Old Trail"] = 2 };
 
-        var book = JournalRooms.Group(new[] { late, early, sameRoom, start, city }, e => e.Resolved, e => order[e.RoomCheckpoint]);
+        var book = JournalRooms.Group(new[] { late, early, sameRoom, start, city, named }, e => e.Resolved, e => order[JournalRooms.Checkpoint(e)]);
         Assert.Equal(new[] { "Forsaken City A", "Golden Ridge A" }, book.Select(c => c.Chapter));
         var ridge = book[1];
         Assert.Equal(new[] { "Start", "Old Trail" }, ridge.Checkpoints.Select(c => c.Checkpoint));
-        Assert.Equal(new[] { ("c-02", 2), ("c-09", 5) }, ridge.Checkpoints[1].Rooms.Select(r => (r.Room, r.Number)));
+        Assert.Equal(new[] { "a-00", "c-04" }, ridge.Checkpoints[0].Rooms.Select(r => r.Room));
+        Assert.Equal(new[] { "c-02", "c-09" }, ridge.Checkpoints[1].Rooms.Select(r => r.Room));
         // named strats first
         Assert.Equal(new[] { sameRoom, late }, ridge.Checkpoints[1].Rooms[1].Strats);
     }
@@ -591,22 +658,87 @@ public class StratJournalTests
     {
         string folder = Path.Combine(Path.GetTempPath(), "strats");
         string[] strat = { "console load 4 1 2", "   1", "***S", "Read, setup, Start", "Read C:/abs/x", "#@ Section, Jump", "   5,R" };
-        var lines = PlaybackFile.Build(strat, folder, 0, out int inserted);
-        Assert.Equal(-1, inserted);
-        // the strat's breakpoint fast-forwards there; one at the end plays on to the end
-        Assert.Equal(strat.Length + 1, lines.Count);
-        Assert.Equal("***S", lines[2]);
-        Assert.Equal("***1", lines[^1]);
-        Assert.Equal("***0.5", PlaybackFile.Build(new[] { "  ***!0.5", "   5,R" }, folder, 0, out _)[0]);
-        Assert.Equal($"Read, \"{Path.Combine(folder, "setup").Replace('\\', '/')}\", Start", lines[3]);
-        Assert.Equal("Read C:/abs/x", lines[4]);
+        var file = PlaybackFile.Build(strat, folder, PlaybackPlan.FromStart(0));
+        // the strat's breakpoint fast-forwards there, without its savestate; one at the end plays
+        // on to the end
+        Assert.Equal(strat.Length + 1, file.Lines.Count);
+        Assert.Equal("***", file.Lines[2]);
+        Assert.Equal("***0.5", PlaybackFile.Build(new[] { "***S0.5", "   5,R" }, folder, PlaybackPlan.FromStart(0)).Lines[0]);
+        Assert.Equal("***1", file.Lines[^1]);
+        Assert.Equal("***0.5", PlaybackFile.Build(new[] { "  ***!0.5", "   5,R" }, folder, PlaybackPlan.FromStart(0)).Lines[0]);
+        // timing commands go, so the copy stays a draft that pauses at its end
+        var timed = PlaybackFile.Build(new[] { "   5,R", "RealTime: 0:00.085(5)", "midwaychaptertime:", "#ChapterTime: x", "TimeTravel" }, folder, PlaybackPlan.FromStart(0));
+        Assert.Equal(new[] { "   5,R", "", "", "#ChapterTime: x", "TimeTravel" }, timed.Lines);
+        Assert.Equal(new[] { 1, 2, 3, 4, 5 }, timed.StratLines);
+        Assert.Equal($"Read, \"{Path.Combine(folder, "setup").Replace('\\', '/')}\", Start", file.Lines[3]);
+        Assert.Equal("Read C:/abs/x", file.Lines[4]);
+        // line for line, the added end mapped to no strat line
+        Assert.Equal(6, file.StratLine(6));
+        Assert.Equal(0, file.StratLine(file.Lines.Count));
+    }
 
-        // from the section on line 6: fast-forward to it, then normal speed to the end
-        lines = PlaybackFile.Build(strat, folder, 6, out inserted);
-        Assert.Equal(6, inserted);
-        Assert.Equal(new[] { "***", "#@ Section, Jump", "   5,R", "***1" }, lines.Skip(5));
-        Assert.Equal(6, PlaybackFile.StratLine(7, inserted));
-        Assert.Equal(5, PlaybackFile.StratLine(5, inserted));
+    [Fact]
+    public void SeekingFastForwardsToAFrameFromASavestate()
+    {
+        string[] strat =
+        {
+            "console load 4 1 2", "   1", "  36",   // setup: 37 frames
+            "#@ Speed, 0.25", "#@ Text, wall", "  13,R,Z", "***", "#@ Section, Jump", "   2,R,J", "  10,R",
+        };
+        var scan = TasScan.Read("s.tas", string.Join("\n", strat));
+        // the savestate goes where the first annotation shows, after the setup
+        Assert.Equal((6, 37), Seeking.SavePoint(scan));
+        Assert.Equal((6, 3), Seeking.Locate(scan, 40));
+        Assert.Equal((9, 0), Seeking.Locate(scan, 50));
+        Assert.Equal((strat.Length + 1, 0), Seeking.Locate(scan, 62));
+
+        // into a line: it's split there; the author's Speed and breakpoint go
+        var file = PlaybackFile.Build(strat, "", Seeking.Plan(scan, 40));
+        Assert.Equal(new[] { "console load 4 1 2", "   1", "  36", "", "#@ Text, wall", "***S", "  3,R,Z", "***", "  10,R,Z", "", "#@ Section, Jump", "   2,R,J", "  10,R" }, file.Lines);
+        Assert.Equal(6, file.StratLine(7));
+        Assert.Equal(0, file.StratLine(8));
+        Assert.Equal(6, file.StratLine(9));
+        Assert.Equal(8, file.StratLine(11));
+
+        // to the start of a line, and to the end
+        Assert.Equal(new[] { "***", "   2,R,J" }, PlaybackFile.Build(strat, "", Seeking.Plan(scan, 50)).Lines.Skip(9).Take(2));
+        Assert.Equal("***", PlaybackFile.Build(strat, "", Seeking.Plan(scan, 62)).Lines[^1]);
+
+        // above the savestate, CelesteTAS mustn't load it, but keeps it for later
+        var early = PlaybackFile.Build(strat, "", Seeking.Plan(scan, 10));
+        Assert.Equal(new[] { "console load 4 1 2", "   1", "  9", "***", "  27" }, early.Lines.Take(5));
+        Assert.Contains("#***S", early.Lines);
+        // at the savestate's own frame too: two breakpoints on one frame are one in CelesteTAS, and
+        // a loaded state is already past its own
+        var atSave = PlaybackFile.Build(strat, "", Seeking.Plan(scan, 37, authorSpeeds: true));
+        Assert.Equal(new[] { "#***S1", "***!", "  13,R,Z" }, atSave.Lines.Skip(5).Take(3));
+
+        // from the start: the savestate breakpoint carries the speed of the frames above it (not
+        // the Speed line's just above it), so the setup isn't fast-forwarded or slowed
+        var start = PlaybackFile.Build(strat, "", PlaybackPlan.FromStart(Seeking.SavePoint(scan).Line));
+        Assert.Equal(new[] { "console load 4 1 2", "   1", "  36", "***1", "#@ Text, wall", "#***S1", "  13,R,Z", "***", "#@ Section, Jump", "   2,R,J", "  10,R", "***0.25" }, start.Lines);
+
+        // with the author's timing kept: a forced stop at the target, their breakpoints only after it
+        var timed = PlaybackFile.Build(strat, "", Seeking.Plan(scan, 40, authorSpeeds: true));
+        Assert.Equal(new[] { "console load 4 1 2", "   1", "  36", "", "#@ Text, wall", "***S1", "  3,R,Z", "***!", "  10,R,Z", "***", "#@ Section, Jump", "   2,R,J", "  10,R", "***0.25" }, timed.Lines);
+
+        Assert.True(PlaybackFile.HasTiming(strat));
+        Assert.False(PlaybackFile.HasTiming(new[] { "#@ Text, hi", "   5,R", "***0.5" }));
+
+        // with Read, Repeat or Play the scan's frames aren't CelesteTAS's
+        Assert.False(Seeking.CanSeek(TasScan.Read("s.tas", "Read, other\n   5,R")));
+        Assert.Equal((0, 0), Seeking.SavePoint(TasScan.Read("s.tas", "#@ Text, hi\n   5,R")));
+    }
+
+    [Fact]
+    public void HeldKeysRepeatAfterADelay()
+    {
+        var key = new KeyRepeat();
+        var fired = Enumerable.Range(0, 45).Where(_ => key.Update(true)).Count();
+        // the press, then frames 31, 35, 39, 43
+        Assert.Equal(5, fired);
+        Assert.False(key.Update(false));
+        Assert.True(key.Update(true));
     }
 
     [Fact]
@@ -626,7 +758,7 @@ public class StratJournalTests
         Assert.Contains("second pause", Timeline("#@ Pause, 1", "#@ Pause, 2", "   5,R").Errors.Single().Message);
         Assert.Contains("no input line below", Timeline("   5,R", "#@ Pause, 1").Errors.Single().Message);
         // the playback file leaves them be
-        Assert.Equal("#@ Pause, 1", PlaybackFile.Build(new[] { "#@ Pause, 1", "   5,R" }, "", 0, out _)[0]);
+        Assert.Equal("#@ Pause, 1", PlaybackFile.Build(new[] { "#@ Pause, 1", "   5,R" }, "", PlaybackPlan.FromStart(0)).Lines[0]);
     }
 
     [Fact]
@@ -638,23 +770,18 @@ public class StratJournalTests
             "   2,R,J", "#@ Speed, 0.5", "  10,R",
         };
         // each Speed line ends the stretch above it; the end carries the last one
-        var lines = PlaybackFile.Build(strat, "", 0, out int inserted);
-        Assert.Equal(-1, inserted);
+        var lines = PlaybackFile.Build(strat, "", PlaybackPlan.FromStart(0)).Lines;
         Assert.Equal(new[] { "console load 4 1 2", "  36", "***1", "  13,R,Z", "***0.25", "#@ Section, Jump", "   2,R,J", "***1", "  10,R", "***0.5" }, lines);
 
-        // from the section: Speed lines above it only set the speed it plays at
-        lines = PlaybackFile.Build(strat, "", 6, out inserted);
-        Assert.Equal(new[] { "console load 4 1 2", "  36", "", "  13,R,Z", "", "***", "#@ Section, Jump", "   2,R,J", "***1", "  10,R", "***0.5" }, lines);
-
         // without Speed lines nothing is added
-        Assert.Equal(2, PlaybackFile.Build(new[] { "console load 4 1 2", "  36" }, "", 0, out _).Count);
+        Assert.Equal(2, PlaybackFile.Build(new[] { "console load 4 1 2", "  36" }, "", PlaybackPlan.FromStart(0)).Lines.Count);
 
         // wrong ones are mistakes in the timeline and stay comments in the playback file
         Assert.Empty(Timeline("#@ Speed, 0.25", "   5,R").Errors);
         Assert.Contains("one number", Timeline("#@ Speed", "   5,R").Errors.Single().Message);
         Assert.Contains("below 5", Timeline("#@ Speed, 8", "   5,R").Errors.Single().Message);
         Assert.Contains("one number", Timeline("#@ Speed, 0.5, for=line", "   5,R").Errors.Single().Message);
-        Assert.Equal("#@ Speed, slow", PlaybackFile.Build(new[] { "#@ Speed, slow", "   5,R" }, "", 0, out _)[0]);
+        Assert.Equal("#@ Speed, slow", PlaybackFile.Build(new[] { "#@ Speed, slow", "   5,R" }, "", PlaybackPlan.FromStart(0)).Lines[0]);
     }
 
     [Fact]
@@ -825,18 +952,5 @@ public class StratJournalTests
         {
             Directory.Delete(folder, true);
         }
-    }
-
-    [Fact]
-    public void ShippedPlaceholderHasNoErrors()
-    {
-        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("StratJournal.placeholder.tas");
-        Assert.NotNull(stream);
-        string text = new StreamReader(stream).ReadToEnd();
-        var e = JournalIndex.Parse(text, "examples/placeholder.tas", "examples");
-        Assert.Empty(e.Errors);
-        Assert.True(e.LoadsLevel);
-        Assert.Contains("PLACEHOLDER", text);
-        Assert.True(e.Annotations >= 3);
     }
 }

@@ -1,0 +1,182 @@
+using System;
+using System.Globalization;
+using Microsoft.Xna.Framework;
+using Monocle;
+
+namespace Celeste.Mod.StratJournal;
+
+/// The strip along the bottom while the journal plays a strat: the strat's frames as a track, the
+/// spans of its `#@ Check` lines, where playback is, the state and speed, and the controls with the
+/// player's own button icons. It hides itself while playing untouched (PlaybackControls.BarShown).
+/// Drawn with rectangles and the game's font and icons only.
+public sealed class PlaybackBar : Entity
+{
+    const float BarHeight = 120f, TrackLeft = 260f, TrackRight = 1660f, TrackHeight = 10f;
+    const float TrackY = 1080f - 78f, HintY = 1080f - 30f, TextScale = 0.5f, HintScale = 0.45f, IconScale = 0.5f;
+    static readonly Color Panel = Color.Black * 0.6f, TrackColor = Color.White * 0.25f, PlayedColor = Color.White * 0.65f,
+        CheckColor = Calc.HexToColor("8be9c8"), Head = Color.White, Faint = Color.White * 0.6f;
+
+    float alpha;
+    // text rebuilt only when what it shows changes
+    string language, playing, paused, seeking, frameLabel, speed, authorTiming, playPause, restart, stop;
+    readonly CachedNumber frameText = new(), dragText = new(), backText = new();
+
+    public PlaybackBar()
+    {
+        Tag = Tags.HUD | Tags.Global | Tags.PauseUpdate | Tags.FrozenUpdate | Tags.TransitionUpdate;
+        PlaybackControls.Track = new Rectangle((int)TrackLeft, (int)TrackY, (int)(TrackRight - TrackLeft), (int)TrackHeight);
+    }
+
+    public override void Render()
+    {
+        bool watching = StratJournalManager.Watching != null && (TasBridge.Running || PlaybackControls.SeekingTo != null);
+        alpha = Calc.Approach(alpha, watching && PlaybackControls.BarShown ? 1f : 0f, Engine.RawDeltaTime * 5f);
+        if (alpha <= 0f || !watching) return;
+        Labels();
+
+        Draw.Rect(0f, 1080f - BarHeight, 1920f, BarHeight, Panel * alpha);
+        int total = Math.Max(1, TasBridge.TotalFrames), played = PlaybackControls.SeekingTo ?? TasBridge.Played;
+        float width = TrackRight - TrackLeft;
+        float X(int frame) => TrackLeft + width * Math.Clamp(frame, 0, total) / total;
+
+        // the track, the Check spans on it, what's played, and the playhead
+        Draw.Rect(TrackLeft, TrackY, width, TrackHeight, TrackColor * alpha);
+        var annotations = StratJournalManager.Timeline.Annotations;
+        for (int i = 0; i < annotations.Count; i++)
+            if (annotations[i] is { Kind: FrameCheckerKind } a)
+                Draw.Rect(X(a.Start), TrackY, Math.Max(2f, X(a.End) - X(a.Start)), TrackHeight, CheckColor * 0.9f * alpha);
+        Draw.Rect(TrackLeft, TrackY + TrackHeight / 2f - 1f, X(played) - TrackLeft, 2f, PlayedColor * alpha);
+        Draw.Rect(X(played) - 2f, TrackY - 8f, 4f, TrackHeight + 16f, Head * alpha);
+
+        if (PlaybackControls.Dragging)
+        {
+            float x = X(PlaybackControls.DragFrame);
+            Draw.Rect(x - 1f, TrackY - 14f, 2f, TrackHeight + 28f, CheckColor * alpha);
+            ActiveFont.Draw(dragText.Of(PlaybackControls.DragFrame), new Vector2(x, TrackY - 18f), new Vector2(0.5f, 1f), Vector2.One * TextScale, Color.White * alpha);
+        }
+        if (PlaybackControls.StepBackPending > 0)
+            ActiveFont.Draw(backText.Of(-PlaybackControls.StepBackPending), new Vector2(X(played), TrackY - 18f), new Vector2(0.5f, 1f), Vector2.One * TextScale, Faint * alpha);
+
+        // left: the state and speed; right: the frame
+        string state = PlaybackControls.SeekingTo != null ? seeking : PlaybackControls.Playing ? playing : paused;
+        ActiveFont.Draw(state, new Vector2(40f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Color.White * alpha);
+        ActiveFont.Draw(SpeedText(), new Vector2(40f + 130f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Faint * alpha);
+        ActiveFont.Draw(frameText.Of(played, total), new Vector2(TrackRight + 30f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Faint * alpha);
+
+        AuthorTiming();
+        Hints();
+    }
+
+    // bottom left, for a strat with `#@ Speed` or `#@ Pause`: a box, filled while the author's
+    // timing plays (PlaybackControls.ViewerMode is off), and its label; clicking it toggles
+    void AuthorTiming()
+    {
+        if (!StratJournalManager.HasAuthorTiming) { PlaybackControls.Toggle = default; return; }
+        const float x = 40f, box = 22f;
+        float labelWidth = ActiveFont.Measure(authorTiming).X * HintScale;
+        var area = new Rectangle((int)x - 6, (int)(HintY - box / 2f) - 6, (int)(box + 10f + labelWidth) + 12, (int)box + 12);
+        PlaybackControls.Toggle = area;
+        var mouse = RealInput.MousePosition;
+        bool hover = area.Contains((int)mouse.X, (int)mouse.Y);
+        Draw.HollowRect(x, HintY - box / 2f, box, box, (hover ? Color.White : Faint) * alpha);
+        if (!PlaybackControls.ViewerMode) Draw.Rect(x + 5f, HintY - box / 2f + 5f, box - 10f, box - 10f, CheckColor * alpha);
+        ActiveFont.Draw(authorTiming, new Vector2(x + box + 10f, HintY), new Vector2(0f, 0.5f), Vector2.One * HintScale, (hover ? Color.White : Faint) * alpha);
+    }
+
+    float shownSpeed = -1f;
+    string speedText = "";
+
+    // the speed playing: the viewer's, or the author's `#@ Speed` in force (none while fast-forwarding)
+    string SpeedText()
+    {
+        if (PlaybackControls.ViewerMode) return PlaybackControls.SpeedNames[PlaybackControls.SpeedIndex];
+        if (TasBridge.FastForwarding || PlaybackControls.SeekingTo != null || !TasBridge.Playing) return "";
+        float now = TasBridge.PlaybackSpeed;
+        if (now == shownSpeed) return speedText;
+        shownSpeed = now;
+        int index = Array.IndexOf(Speeds, now);
+        return speedText = index >= 0 ? PlaybackControls.SpeedNames[index] : now.ToString("0.##", CultureInfo.InvariantCulture) + "x";
+    }
+
+    static readonly float[] Speeds = { 1f, 0.5f, 0.25f, 0.125f };
+
+    // the controls along the bottom, each with the player's own icon for its binding
+    void Hints()
+    {
+        Icons();
+        float x = TrackLeft;
+        x = Hint(x, playPause, 0);
+        x = Hint(x, frameLabel, 1, 2);
+        x = Hint(x, speed, 3, 4);
+        x = Hint(x, restart, 5);
+        Hint(x, stop, 6);
+    }
+
+    float Hint(float x, string label, int first, int second = -1)
+    {
+        x = Icon(x, icons[first]);
+        if (second >= 0) x = Icon(x, icons[second]);
+        ActiveFont.Draw(label, new Vector2(x + 6f, HintY), new Vector2(0f, 0.5f), Vector2.One * HintScale, Faint * alpha);
+        return x + 6f + ActiveFont.Measure(label).X * HintScale + 40f;
+    }
+
+    float Icon(float x, MTexture icon)
+    {
+        if (icon == null) return x;
+        icon.DrawJustified(new Vector2(x, HintY), new Vector2(0f, 0.5f), Color.White * alpha, IconScale);
+        return x + icon.Width * IconScale + 4f;
+    }
+
+    // the icons for the bindings, looked up again when the input device changes or now and then
+    // (the player may rebind), not every frame. They come from the bindings' own lists: while it
+    // plays, CelesteTAS empties mods' buttons and has the game show controller prompts.
+    readonly MTexture[] icons = new MTexture[7];
+    const int IconsFor = 60;
+    bool iconsForPad;
+    int iconsAge = IconsFor;
+
+    void Icons()
+    {
+        if (iconsForPad == RealInput.PadInUse && ++iconsAge < IconsFor) return;
+        (iconsForPad, iconsAge) = (RealInput.PadInUse, 0);
+        var s = StratJournalModule.Settings;
+        var bindings = new[] { s.PlaybackPlayPause, s.PlaybackStepBack, s.PlaybackStepForward, s.PlaybackFaster, s.PlaybackSlower, s.PlaybackRestart, s.PlaybackStop };
+        for (int i = 0; i < icons.Length; i++)
+            icons[i] = bindings[i] is not ButtonBinding b ? null
+                : iconsForPad ? b.Buttons.Count > 0 ? Input.GuiSingleButton(b.Buttons[0], Input.PrefixMode.Attached, null) : null
+                : b.Keys.Count > 0 ? Input.GuiKey(b.Keys[0], null) : null;
+    }
+
+    void Labels()
+    {
+        if (language == Dialog.Language?.Id) return;
+        language = Dialog.Language?.Id;
+        playing = Dialog.Clean(DialogIds.PlayingId);
+        paused = Dialog.Clean(DialogIds.JournalPausedId);
+        seeking = "...";
+        frameLabel = Dialog.Clean(DialogIds.FrameId);
+        speed = Dialog.Clean(DialogIds.SpeedId);
+        authorTiming = Dialog.Clean(DialogIds.AuthorTimingId);
+        playPause = Dialog.Clean(DialogIds.PlayPauseId);
+        restart = Dialog.Clean(DialogIds.RestartId);
+        stop = Dialog.Clean(DialogIds.StopId);
+    }
+
+    // a number's text, made again only when the number changes
+    sealed class CachedNumber
+    {
+        int a = int.MinValue, b = int.MinValue;
+        string text = "";
+
+        public string Of(int value) => Of(value, int.MinValue);
+
+        public string Of(int value, int of)
+        {
+            if (value == a && of == b) return text;
+            (a, b) = (value, of);
+            text = of == int.MinValue ? value.ToString(CultureInfo.InvariantCulture)
+                : value.ToString(CultureInfo.InvariantCulture) + " / " + of.ToString(CultureInfo.InvariantCulture);
+            return text;
+        }
+    }
+}

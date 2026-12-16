@@ -15,6 +15,8 @@ public sealed class TasScan
     static readonly Regex LoadCommand = new(@"^(load|hard|rmx2)\d*$", RegexOptions.IgnoreCase);
     // CelesteTAS's room label, '#lvl_name' with an optional ' (2)' index
     static readonly Regex RoomLabel = new(@"^lvl_([^\(\)]*)(?:\s\((\d+)\))?$");
+    // a savestate breakpoint: `***[!]S[speed]`
+    static readonly Regex SaveState = new(@"^\*\*\*!?[Ss]");
     static readonly string[] FrameCheckerDirectives = { "range:", "until:", "fail:", "timeout:" };
 
     public List<TasComment> Comments { get; } = new();
@@ -22,6 +24,8 @@ public sealed class TasScan
     public string[] Lines { get; private set; } = Array.Empty<string>();
     /// Frame an input line starts on → its frames.
     public Dictionary<int, int> LineLengths { get; } = new();
+    /// The input lines with frames, in order: the frame each starts on, its line (from 1) and frames.
+    public List<(int Frame, int Line, int Frames)> InputLines { get; } = new();
     public int TotalFrames { get; private set; }
     /// The rooms named by room labels (#lvl_…), in file order without repeats.
     public List<string> Rooms { get; } = new();
@@ -38,6 +42,8 @@ public sealed class TasScan
     public int FrameCheckerLines { get; private set; }
     /// The file uses Read, Repeat or Play, so its frames here may differ from playback.
     public bool HasIncludes { get; private set; }
+    /// The frame the file's first savestate breakpoint (`***S`) stops at, or null when it has none.
+    public int? SaveStateFrame { get; private set; }
 
     public int LineLength(int frame) => LineLengths.GetValueOrDefault(frame);
 
@@ -50,6 +56,7 @@ public sealed class TasScan
         {
             number++;
             string line = raw.Trim();
+            if (line.StartsWith("***") && SaveState.IsMatch(line)) scan.SaveStateFrame ??= scan.TotalFrames;
             if (line.Length == 0 || line.StartsWith("***")) continue;
             if (line[0] == '#') { scan.Comment(path, number, line); continue; }
             if (char.IsLetter(line[0])) { scan.Command(line); continue; }
@@ -57,6 +64,7 @@ public sealed class TasScan
             if (input.Success && int.TryParse(input.Groups[1].Value, out int frames) && frames > 0)
             {
                 scan.LineLengths[scan.TotalFrames] = frames;
+                scan.InputLines.Add((scan.TotalFrames, number, frames));
                 scan.TotalFrames += frames;
             }
         }

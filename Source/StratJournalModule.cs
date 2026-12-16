@@ -29,6 +29,13 @@ public class StratJournalModule : EverestModule
 
     public override void Initialize() => StratJournalManager.Initialize();
 
+    // before Everest makes the bindings' buttons: the playback controls start as copies of the game's
+    public override void OnInputInitialize()
+    {
+        if (_Settings != null) Settings.CopyMissingPlaybackBindings();
+        base.OnInputInitialize();
+    }
+
     public override void Unload()
     {
         StratJournalManager.Unload();

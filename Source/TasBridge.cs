@@ -16,10 +16,16 @@ public static class TasBridge
 
     public static bool Running => TasManager.Running;
     public static bool Paused => TasManager.CurrState == TasManager.State.Paused;
+    /// Playing on by itself: not paused, nor stepping a frame.
+    public static bool Playing => TasManager.CurrState == TasManager.State.Running;
     public static bool FastForwarding => TasManager.FastForwarding;
     /// Pauses or resumes from the next frame on, as the pause hotkey does.
     public static void Pause() => TasManager.NextState = TasManager.State.Paused;
     public static void Resume() => TasManager.NextState = TasManager.State.Running;
+    /// Plays one frame and pauses, as the frame advance hotkey does.
+    public static void Advance() => TasManager.NextState = TasManager.State.FrameAdvance;
+    /// The frames played so far: the next one to play, as breakpoints and comments count frames.
+    public static int Played => TasManager.Controller.CurrentFrameInTas;
     /// 1 at normal speed; a breakpoint's speed or CelesteTAS's slow and fast forward change it.
     public static float PlaybackSpeed => TasManager.PlaybackSpeed;
     /// The frame whose inputs were applied last, which is the one on screen; -1 before the first.
@@ -38,8 +44,12 @@ public static class TasBridge
         object first = inputs.Count > 0 ? inputs[0] : null;
         if (inputs.Count == lastInputCount && ReferenceEquals(first, lastFirstInput)) return false;
         (lastInputCount, lastFirstInput) = (inputs.Count, first);
+        Parses++;
         return true;
     }
+
+    /// How many parses TakeParsed has seen, to tell a file read again from one not yet read.
+    public static int Parses { get; private set; }
 
     /// CelesteTAS's current file: its comments (a list reused by the next call), its frame count,
     /// the frames of the input line that starts on a frame, and its files' lines (read once each,
@@ -70,18 +80,33 @@ public static class TasBridge
     public static void Play(string path)
     {
         string full = Path.GetFullPath(path);
+        int play = ++playsAsked;
         TasManager.AddMainThreadAction(() =>
         {
             if (TasManager.Running) TasManager.DisableRun();
             TasManager.Controller.FilePath = full;
             TasManager.Controller.RefreshInputs(forceRefresh: true);
             TasManager.NextState = TasManager.State.Running;
+            playsTaken = play;
         });
     }
+
+    static int playsAsked, playsTaken;
+    /// A Play CelesteTAS hasn't taken yet: until it does, Running is still the run before, which
+    /// stops when it does.
+    public static bool PlayPending => playsTaken != playsAsked;
 
     public static void Stop() => TasManager.AddMainThreadAction(() =>
     {
         if (TasManager.Running) TasManager.DisableRun();
+    });
+
+    /// Makes a file CelesteTAS's file again, unless something else (Studio opening a file) has
+    /// replaced `from` since. CelesteTAS reads it when its file changes.
+    public static void GiveBack(string file, string from) => TasManager.AddMainThreadAction(() =>
+    {
+        if (string.Equals(Path.GetFullPath(TasManager.Controller.FilePath), Path.GetFullPath(from), StringComparison.OrdinalIgnoreCase))
+            TasManager.Controller.FilePath = file;
     });
 }
 

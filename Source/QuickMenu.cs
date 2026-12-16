@@ -46,24 +46,13 @@ public static class QuickMenu
     {
         if (StratJournalModule.Settings.QuickMenu is not ButtonBinding binding || Engine.Commands.Open) return false;
         var keyboard = Keyboard.GetState();
-        if (!OtherModifierDown(keyboard, binding))
+        if (!RealInput.OtherModifierDown(keyboard, binding))
             foreach (var key in binding.Keys)
                 if (keyboard.IsKeyDown(key)) return true;
         if (binding.Buttons.Count == 0) return false;
         var pad = GamePad.GetState((PlayerIndex)Input.Gamepad);
         foreach (var button in binding.Buttons)
             if (pad.IsButtonDown(button)) return true;
-        return false;
-    }
-
-    // Ctrl+N (CelesteTAS's simplified graphics) isn't N: a held modifier the binding doesn't name
-    // means another mod's hotkey
-    static readonly Keys[] Modifiers = { Keys.LeftControl, Keys.RightControl, Keys.LeftAlt, Keys.RightAlt, Keys.LeftShift, Keys.RightShift };
-
-    static bool OtherModifierDown(KeyboardState keyboard, ButtonBinding binding)
-    {
-        foreach (var modifier in Modifiers)
-            if (keyboard.IsKeyDown(modifier) && !binding.Keys.Contains(modifier)) return true;
         return false;
     }
 
