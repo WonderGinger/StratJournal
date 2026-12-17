@@ -33,7 +33,7 @@ public abstract class AnnotationKind
     }
 }
 
-/// `#@ Text, words, at=top|bottom|center|player`: a caption.
+/// `# @Text, words, at=top|bottom|center|player`: a caption.
 public sealed class TextKind : AnnotationKind
 {
     static readonly string[] Extra = { "at" };
@@ -58,10 +58,11 @@ public sealed class TextKind : AnnotationKind
     }
 }
 
-/// `#@ Marker, x, y[, label]`: an arrow pointing at a spot in the room.
+/// `# @Marker, x, y[, label], side=above|below|left|right`: a pin on a spot in the room, its stem
+/// and label on that side of it (above by default).
 public sealed class MarkerKind : AnnotationKind
 {
-    static readonly string[] Extra = { "label" };
+    static readonly string[] Extra = { "label", "side" };
     public override string Name => "Marker";
     public override Duration DefaultDuration => Duration.ToEnd;
     public override IReadOnlyList<string> Options => Extra;
@@ -73,35 +74,40 @@ public sealed class MarkerKind : AnnotationKind
         Number(line.Args[1], "y", errors, out float y);
         (a.X, a.Y) = (x, y);
         a.Text = Label(line, 2, errors);
+        if (line.Options.TryGetValue("side", out string side)) a.Side = LabelSides.Parse(side, errors) ?? LabelSide.Above;
     }
 }
 
-/// `#@ Zone, x, y, width, height[, label]`: a rectangle in the room.
+/// `# @Zone, left, top, right, bottom[, label], side=above|below|left|right`: a rectangle in the
+/// room, its edges in world pixels as CelesteTAS copies a selected area (right-drag with the info
+/// HUD key held), its label outside that edge (above by default). Right and bottom are inside it,
+/// so it's right - left + 1 pixels wide.
 public sealed class ZoneKind : AnnotationKind
 {
-    static readonly string[] Extra = { "label" };
+    static readonly string[] Extra = { "label", "side" };
     public override string Name => "Zone";
     public override Duration DefaultDuration => Duration.ToEnd;
     public override IReadOnlyList<string> Options => Extra;
 
     public override void Read(AnnotationLine line, Annotation a, List<string> errors)
     {
-        if (line.Args.Count < 4) { errors.Add("Zone needs x, y, width and height (world pixels)"); return; }
-        bool numbers = Number(line.Args[0], "x", errors, out float x) & Number(line.Args[1], "y", errors, out float y)
-            & Number(line.Args[2], "width", errors, out float w) & Number(line.Args[3], "height", errors, out float h);
-        (a.X, a.Y, a.Width, a.Height) = (x, y, w, h);
-        if (numbers && (w <= 0 || h <= 0)) errors.Add("Zone's width and height must be above 0");
+        if (line.Args.Count < 4) { errors.Add("Zone needs left, top, right and bottom (world pixels)"); return; }
+        bool numbers = Number(line.Args[0], "left", errors, out float left) & Number(line.Args[1], "top", errors, out float top)
+            & Number(line.Args[2], "right", errors, out float right) & Number(line.Args[3], "bottom", errors, out float bottom);
+        (a.X, a.Y, a.Width, a.Height) = (left, top, right - left + 1, bottom - top + 1);
+        if (numbers && (right < left || bottom < top)) errors.Add("Zone's right and bottom can't be less than its left and top");
         a.Text = Label(line, 4, errors);
+        if (line.Options.TryGetValue("side", out string side)) a.Side = LabelSides.Parse(side, errors) ?? LabelSide.Above;
     }
 }
 
 public static class AnnotationKinds
 {
     static readonly Dictionary<string, AnnotationKind> Kinds = new(StringComparer.OrdinalIgnoreCase);
-    static readonly string[] Timing = { "for", "until", "lead" };
+    public static readonly string[] Timing = { "for", "until", "lead" };
 
-    /// Lines about the strat itself, read by the journal: `#@ Strat, name`, `#@ Tags, …`, `#@ Note, …`,
-    /// `#@ Category, …`, `#@ Checkpoint, …`, `#@ Credit, …`.
+    /// Lines about the strat itself, read by the journal: `# @Strat, name`, `# @Tags, …`, `# @Note, …`,
+    /// `# @Category, …`, `# @Checkpoint, …`, `# @Credit, …`.
     public static readonly IReadOnlySet<string> Header = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         { "Strat", "Tags", "Note", "Category", "Checkpoint", "Credit", "Date", "Room" };
 
@@ -137,7 +143,8 @@ public static class AnnotationKinds
         return errors.Count == before ? a : null;
     }
 
-    static void ReadTiming(AnnotationLine line, Annotation a, List<string> errors)
+    /// Reads for=, until= and lead= over the annotation's duration and lead.
+    public static void ReadTiming(AnnotationLine line, Annotation a, List<string> errors)
     {
         bool hasFor = line.Options.TryGetValue("for", out string f), hasUntil = line.Options.TryGetValue("until", out string u);
         if (hasFor && hasUntil) errors.Add("give for or until, not both");

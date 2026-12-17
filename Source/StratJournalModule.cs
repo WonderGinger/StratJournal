@@ -23,7 +23,6 @@ public class StratJournalModule : EverestModule
     public override void Load()
     {
         StratJournalManager.Load();
-        JournalPages.Load();
         OuiStratJournal.Load();
     }
 
@@ -39,7 +38,6 @@ public class StratJournalModule : EverestModule
     public override void Unload()
     {
         StratJournalManager.Unload();
-        JournalPages.Unload();
         OuiStratJournal.Unload();
     }
 

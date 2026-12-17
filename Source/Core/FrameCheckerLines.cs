@@ -6,9 +6,9 @@ using System.Text.RegularExpressions;
 
 namespace Celeste.Mod.StratJournal;
 
-/// Frame Checker's directives (`# range: a..b`, `# until:`, `# fail:`, `# timeout:`) that a `#@ Check`
-/// marks, shown while the line below them plays: a caption ("tries 10-12f", or the check's own
-/// words), or a window drawn in the room.
+/// Frame Checker's directives (`# range: a..b`, `# until:`, `# fail:`, `# timeout:`) that a `# @Check`
+/// marks, shown while the line below them plays: the check's own words, beside the range's boxes
+/// when there are results, else at the bottom.
 public sealed class FrameCheckerKind : AnnotationKind
 {
     public static readonly FrameCheckerKind Instance = new();
@@ -49,31 +49,5 @@ public static class FrameCheckerLines
     {
         var input = InputLine.Match(target);
         return input.Success && int.TryParse(input.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : 0;
-    }
-
-    /// The caption for a line's directives (without the line's inputs), and how many frames it shows.
-    public static (string Text, int Frames) Caption(string target, IReadOnlyList<(string Name, string Value)> directives)
-    {
-        var input = InputLine.Match(target);
-        int frames = Frames(target);
-        string timeout = directives.LastOrDefault(d => d.Name == "timeout").Value;
-        var clauses = new List<string>();
-        foreach (var (name, value) in directives)
-        {
-            switch (name)
-            {
-                case "range":
-                    clauses.Add(input.Success ? $"tries {value.Replace("..", "-")}f" : $"tries {value}");
-                    break;
-                case "until":
-                    clauses.Add($"until {value}" + (timeout != null ? $" (at most {timeout}f)" : ""));
-                    break;
-                case "fail":
-                    clauses.Add($"fails if {value}");
-                    break;
-            }
-        }
-        if (clauses.Count == 0 && timeout != null) clauses.Add($"at most {timeout}f");
-        return (string.Join("; ", clauses), Math.Max(frames, FrameCheckerKind.MinFrames));
     }
 }

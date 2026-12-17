@@ -16,7 +16,7 @@ public static class JournalRooms
             .OrderBy(g => g.Min(chapterOrder))
             .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
             .Select(chapter => new ChapterRooms(chapter.Key, chapter
-                .GroupBy(Checkpoint, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(e => e.Checkpoint, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(g => g.Min(checkpointOrder))
                 .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(checkpoint => new CheckpointRooms(checkpoint.Key, checkpoint
@@ -32,27 +32,25 @@ public static class JournalRooms
             .ToList();
     }
 
-    /// The checkpoint the file names, else the one its room is in on the map, else the suggested one.
-    public static string Checkpoint(JournalEntry e) =>
-        e.Checkpoint.Length > 0 ? e.Checkpoint : e.RoomCheckpoint ?? e.EffectiveCheckpoint;
-
     /// Its own room, else the first it goes through.
     public static string Room(JournalEntry e) => e.StratRoom ?? e.Rooms.FirstOrDefault() ?? "";
 
-    /// What to call each of a room's strats: its name, else its categories and tags, else its
-    /// authors, else "Strat 1", "Strat 2". Repeats get a number.
+    /// What to call a strat in a list: its name, else its categories and tags, else its authors,
+    /// else its room.
+    public static string Label(JournalEntry e) => Label(e, Room(e));
+
+    static string Label(JournalEntry e, string otherwise)
+    {
+        if (e.Named) return e.Name;
+        var kinds = JournalSearch.Categories(e).Concat(e.Tags).ToList();
+        return kinds.Count > 0 ? string.Join(", ", kinds) : e.Credits.Count > 0 ? string.Join(", ", e.Credits) : otherwise;
+    }
+
+    /// What to call each of a room's strats: Label, else "Strat 1", "Strat 2". Repeats get a number.
     public static List<string> Labels(IReadOnlyList<JournalEntry> strats)
     {
         var labels = new List<string>();
-        for (int i = 0; i < strats.Count; i++)
-        {
-            var e = strats[i];
-            var kinds = JournalSearch.Categories(e).Concat(e.Tags).ToList();
-            labels.Add(e.Named ? e.Name
-                : kinds.Count > 0 ? string.Join(", ", kinds)
-                : e.EffectiveCredits.Count > 0 ? string.Join(", ", e.EffectiveCredits)
-                : $"Strat {i + 1}");
-        }
+        for (int i = 0; i < strats.Count; i++) labels.Add(Label(strats[i], $"Strat {i + 1}"));
         foreach (var same in labels.Select((label, i) => (label, i)).GroupBy(x => x.label, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
         {
             int n = 0;

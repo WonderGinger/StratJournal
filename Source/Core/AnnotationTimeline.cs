@@ -10,11 +10,11 @@ namespace Celeste.Mod.StratJournal;
 /// it is, and its text after the '#'.
 public readonly record struct TasComment(int Frame, string File, int Line, string Text);
 
-/// `#@ Section, name`: titles the part of the strat from its frame to the next section. (CelesteTAS
+/// `# @Section, name`: titles the part of the strat from its frame to the next section. (CelesteTAS
 /// labels aren't used for this: commented-out commands such as `#Invoke …` are labels too.)
 public readonly record struct Section(int Frame, string Name, int Line);
 
-/// `#@ Pause, seconds[, text]`: playback stops before the frame of the line below it for that long.
+/// `# @Pause, seconds[, text]`: playback stops before the frame of the line below it for that long.
 public readonly record struct Pause(int Frame, float Seconds, string Text, string File, int Line);
 
 public readonly record struct AnnotationError(string File, int Line, string Message)
@@ -35,7 +35,7 @@ public sealed class AnnotationTimeline
     public IReadOnlyList<AnnotationError> Errors { get; }
     /// In frame order.
     public IReadOnlyList<Section> Sections => sections;
-    /// Whether the TAS has any #@ line: only then is anything drawn.
+    /// Whether the TAS has any # @line: only then is anything drawn.
     public bool HasAnnotationLines { get; }
     public int TotalFrames { get; }
 
@@ -48,8 +48,9 @@ public sealed class AnnotationTimeline
         TotalFrames = totalFrames;
     }
 
-    /// Whether a `#@ Check, window` had no Frame Checker results to draw from (it shows its caption).
-    public bool WindowWithoutResults { get; private init; }
+    /// Whether a `# @Check` on a `# range:` line had no Frame Checker results to place it by (it
+    /// shows at the bottom).
+    public bool RangeWithoutResults { get; private init; }
 
     /// In frame order, at most one per frame.
     public IReadOnlyList<Pause> Pauses { get; private init; } = Array.Empty<Pause>();
@@ -68,7 +69,7 @@ public sealed class AnnotationTimeline
     /// Reads the annotations among a TAS's comments, in file order. lineLength gives the frames of
     /// the input line that starts on a frame (for for=line). fileLines gives a file's lines, to find
     /// the line each Frame Checker directive applies to; without it they're skipped. results gives
-    /// the Frame Checker export that belongs to a file, or null, for `#@ Check, window`.
+    /// the Frame Checker export that belongs to a file, or null, to place `# @Check`s by.
     public static AnnotationTimeline Build(IEnumerable<TasComment> comments, int totalFrames, Func<int, int> lineLength,
         Func<string, IReadOnlyList<string>> fileLines = null, Func<string, FrameCheckerRun> results = null)
     {
@@ -83,8 +84,8 @@ public sealed class AnnotationTimeline
         // Frame Checker directives by the line they apply to, in file order
         var checks = new Dictionary<(string File, int Line), (TasComment First, string Target, List<(string, string)> Directives)>();
         var checkOrder = new List<(string File, int Line)>();
-        // the groups a #@ Check marks to be shown, with its own words if it has them
-        var shown = new Dictionary<(string File, int Line), (TasComment Check, string Text, bool Window)>();
+        // the groups a # @Check marks to be shown, with its own words if it has them
+        var shown = new Dictionary<(string File, int Line), (TasComment Check, AnnotationLine Line, LabelSide Side)>();
         foreach (var c in comments)
         {
             var line = AnnotationLine.Parse(c.Text);
@@ -103,13 +104,17 @@ public sealed class AnnotationTimeline
             hasLines = true;
             if (line.Error == null && line.Kind.Equals("Check", StringComparison.OrdinalIgnoreCase))
             {
-                // which Frame Checker group to show, and how: the one above the same line as this
-                string how = line.Args.Count > 0 ? line.Args[0] : "caption";
-                bool window = how.Equals("window", StringComparison.OrdinalIgnoreCase);
-                if (!window && !how.Equals("caption", StringComparison.OrdinalIgnoreCase)) errors.Add(new AnnotationError(c.File, c.Line, $"Check shows caption or window, not \"{how}\""));
-                else if (line.Options.Count > 0) errors.Add(new AnnotationError(c.File, c.Line, "Check takes no options"));
+                // the Frame Checker group above the same line as this, with the check's words
+                lineErrors.Clear();
+                var side = line.Options.TryGetValue("side", out string sideText) ? LabelSides.Parse(sideText, lineErrors) : LabelSide.Above;
+                if (string.Join(line.Separator, line.Args).Trim().Length == 0)
+                    errors.Add(new AnnotationError(c.File, c.Line, "Check needs the text to show"));
+                else if (line.Options.Keys.FirstOrDefault(k => !k.Equals("side", StringComparison.OrdinalIgnoreCase)
+                        && !AnnotationKinds.Timing.Contains(k, StringComparer.OrdinalIgnoreCase)) is string other)
+                    errors.Add(new AnnotationError(c.File, c.Line, $"Check has no option \"{other}\" (there's side, for, until and lead)"));
+                else if (side == null) errors.Add(new AnnotationError(c.File, c.Line, lineErrors[0]));
                 else if (fileLines?.Invoke(c.File) is { } lines && FrameCheckerLines.Target(lines, c.Line) is { } target)
-                    shown[(c.File, target.Line)] = (c, line.Args.Count > 1 ? string.Join(line.Separator, line.Args.Skip(1)) : null, window);
+                    shown[(c.File, target.Line)] = (c, line, side.Value);
                 continue;
             }
             if (line.Error == null && line.Kind.Equals("Pause", StringComparison.OrdinalIgnoreCase))
@@ -154,39 +159,41 @@ public sealed class AnnotationTimeline
             if (error == null) kept.Add(a);
             else errors.Add(new AnnotationError(a.File, a.Line, error));
         }
-        // only the Frame Checker groups a #@ Check marks are shown
-        bool windowWithoutResults = false;
+        // only the Frame Checker groups a # @Check marks are shown
+        bool rangeWithoutResults = false;
         foreach (var key in checkOrder)
         {
             if (!shown.Remove(key, out var check)) continue;
             var (first, target, directives) = checks[key];
             if (first.Frame >= totalFrames) continue;
-            var (text, frames) = FrameCheckerLines.Caption(target, directives);
+            int frames = Math.Max(FrameCheckerLines.Frames(target), FrameCheckerKind.MinFrames);
+            // a range's check goes beside where its values end (Frame Checker's boxes), from the
+            // results; any other, or one without results, at the bottom
             FrameWindow window = null;
-            if (check.Window)
+            if (directives.Any(d => d.Item1 == "range"))
             {
-                if (!directives.Any(d => d.Item1 == "range"))
-                    errors.Add(new AnnotationError(check.Check.File, check.Check.Line, "window needs a # range: line for the same input line"));
-                else if (results?.Invoke(key.File) is not { } run) windowWithoutResults = true;
-                else if (Window(run, fileLines(key.File), key.Line, out string problem) is { } w)
-                {
-                    // the check's own words, drawn above where its values end; nothing without them
-                    window = w;
-                    text = "";
-                }
-                else errors.Add(new AnnotationError(check.Check.File, check.Check.Line, problem));
+                if (results?.Invoke(key.File) is not { } run) rangeWithoutResults = true;
+                else if ((window = Window(run, fileLines(key.File), key.Line, out string problem)) == null)
+                    errors.Add(new AnnotationError(check.Check.File, check.Check.Line, problem));
             }
-            kept.Add(new Annotation
+            // the line's frames (at least MinFrames) from the line, unless the check's for=, until= or
+            // lead= say otherwise, worked out like any annotation's
+            var a = new Annotation
             {
                 Kind = FrameCheckerKind.Instance, File = first.File, Line = first.Line, Anchor = first.Frame,
-                Duration = Duration.For(frames), Start = first.Frame, End = first.Frame + frames, Text = check.Text ?? text,
-                Place = AnnotationPlace.Bottom, Window = window,
-            });
+                Duration = Duration.For(frames), Place = AnnotationPlace.Bottom, Side = check.Side, Window = window,
+                Text = string.Join(check.Line.Separator, check.Line.Args),
+            };
+            lineErrors.Clear();
+            AnnotationKinds.ReadTiming(check.Line, a, lineErrors);
+            string timingError = lineErrors.FirstOrDefault() ?? Resolve(a, marks, sections, totalFrames, lineLength);
+            if (timingError == null) kept.Add(a);
+            else errors.Add(new AnnotationError(check.Check.File, check.Check.Line, timingError));
         }
         foreach (var (check, _, _) in shown.Values)
             errors.Add(new AnnotationError(check.File, check.Line, "no Frame Checker line (# range, until, fail) for the same input line"));
         return new AnnotationTimeline(kept.OrderBy(a => a.Start).ToList(), errors, sections.OrderBy(s => s.Frame).ToList(), hasLines, totalFrames)
-            { WindowWithoutResults = windowWithoutResults, Pauses = pauses.OrderBy(p => p.Frame).ToList() };
+            { RangeWithoutResults = rangeWithoutResults, Pauses = pauses.OrderBy(p => p.Frame).ToList() };
     }
 
     // the window of the range on input line `line`, with the strat's own values from its lines

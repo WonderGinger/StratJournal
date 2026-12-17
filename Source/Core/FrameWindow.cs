@@ -14,7 +14,7 @@ public enum WindowState : byte
     NotInResults,
 }
 
-/// One range's values and how each did, for `#@ Check, window`.
+/// One range's values and how each did, for a `# @Check` on it.
 public sealed class FrameWindow
 {
     public int Start { get; init; }

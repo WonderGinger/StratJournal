@@ -8,3 +8,5 @@
       Version: 3.47.0
     - Name: SpeedrunTool
       Version: 3.27.2
+    - Name: FrameChecker
+      Version: 0.4.1

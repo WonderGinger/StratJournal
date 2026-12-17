@@ -22,7 +22,7 @@ public static class AnnotationLayers
         level.Add(new PlaybackBar());
     }
 
-    /// The playing TAS's timeline, when it's a strat (it has #@ lines) and annotations are on.
+    /// The playing TAS's timeline, when it's a strat (it has # @lines) and annotations are on.
     static AnnotationTimeline Showing()
     {
         var timeline = StratJournalManager.Timeline;
@@ -61,9 +61,15 @@ public static class AnnotationLayers
                         Draw.HollowRect(a.X, a.Y, a.Width, a.Height, Accent);
                         break;
                     case MarkerKind:
-                        // a dot on the spot with a stem above it
+                        // a dot on the spot with a stem on its side, a gap of 2 between them
                         Draw.Rect(a.X - 1, a.Y - 1, 3, 3, Accent);
-                        Draw.Rect(a.X, a.Y - 12, 1, 9, Accent);
+                        switch (a.Side)
+                        {
+                            case LabelSide.Below: Draw.Rect(a.X, a.Y + 4, 1, 9, Accent); break;
+                            case LabelSide.Left: Draw.Rect(a.X - 12, a.Y, 9, 1, Accent); break;
+                            case LabelSide.Right: Draw.Rect(a.X + 4, a.Y, 9, 1, Accent); break;
+                            default: Draw.Rect(a.X, a.Y - 12, 1, 9, Accent); break;
+                        }
                         break;
                 }
             }
@@ -106,7 +112,7 @@ public static class AnnotationLayers
                         head += label;
                         break;
                     case FrameCheckerKind:
-                        if (a.Window != null) { WindowInRoom(level, a.Window, a.Text); break; }
+                        if (a.Text.Length == 0 || a.Window != null && BesideBoxes(level, a.Window, a.Text, a.Side)) break;
                         Text(a.Text, new Vector2(960, bottom), new Vector2(0.5f, 1f), LabelScale, FrameCheckerColor);
                         bottom -= label;
                         break;
@@ -123,34 +129,58 @@ public static class AnnotationLayers
                         top += line;
                         break;
                     case MarkerKind when a.Text.Length > 0:
-                        Text(a.Text, WorldToHud(level, new Vector2(a.X, a.Y - 13)), new Vector2(0.5f, 1f), LabelScale, Accent);
+                        // past the stem's end, against it
+                        var (at, justify) = a.Side switch
+                        {
+                            LabelSide.Below => (new Vector2(a.X + 0.5f, a.Y + 14), new Vector2(0.5f, 0f)),
+                            LabelSide.Left => (new Vector2(a.X - 13, a.Y + 0.5f), new Vector2(1f, 0.5f)),
+                            LabelSide.Right => (new Vector2(a.X + 14, a.Y + 0.5f), new Vector2(0f, 0.5f)),
+                            _ => (new Vector2(a.X + 0.5f, a.Y - 13), new Vector2(0.5f, 1f)),
+                        };
+                        Text(a.Text, WorldToHud(level, at), justify, LabelScale, Accent);
                         break;
                     case ZoneKind when a.Text.Length > 0:
-                        Text(a.Text, WorldToHud(level, new Vector2(a.X, a.Y)) - new Vector2(0, 4), new Vector2(0f, 1f), LabelScale, Accent);
+                        // outside the middle of that edge
+                        var (edge, from) = a.Side switch
+                        {
+                            LabelSide.Below => (WorldToHud(level, new Vector2(a.X + a.Width / 2, a.Y + a.Height)) + new Vector2(0, ZoneGap), new Vector2(0.5f, 0f)),
+                            LabelSide.Left => (WorldToHud(level, new Vector2(a.X, a.Y + a.Height / 2)) - new Vector2(ZoneGap, 0), new Vector2(1f, 0.5f)),
+                            LabelSide.Right => (WorldToHud(level, new Vector2(a.X + a.Width, a.Y + a.Height / 2)) + new Vector2(ZoneGap, 0), new Vector2(0f, 0.5f)),
+                            _ => (WorldToHud(level, new Vector2(a.X + a.Width / 2, a.Y)) - new Vector2(0, ZoneGap), new Vector2(0.5f, 1f)),
+                        };
+                        Text(a.Text, edge, from, LabelScale, Accent);
                         break;
                 }
             }
         }
     }
 
-    const float PlayerHeight = 11;
+    // Madeline's hitbox around her position (bottom center), as Frame Checker draws it
+    const float HitboxHalfWidth = 4, HitboxHeight = 11, BoxGap = 8, ZoneGap = 4;
 
-    /// A range's window where it plays out: `text` above where its values end the line (Frame
-    /// Checker's own overlay draws the hitboxes there).
-    static void WindowInRoom(Level level, FrameWindow window, string text)
+    /// A check's text on one side of where its range's values end the line: the hitboxes Frame
+    /// Checker's overlay draws there. False when no value has an end to draw beside.
+    static bool BesideBoxes(Level level, FrameWindow window, string text, LabelSide side)
     {
-        if (text.Length == 0) return;
-        float sumX = 0, top = float.MaxValue;
-        int ends = 0;
+        float left = float.MaxValue, right = float.MinValue, top = float.MaxValue, bottom = float.MinValue;
         foreach (var end in window.Ends)
         {
             if (end is not { } at) continue;
-            sumX += MathF.Round(at.X);
-            top = Math.Min(top, MathF.Round(at.Y) - PlayerHeight);
-            ends++;
+            float x = MathF.Round(at.X), y = MathF.Round(at.Y);
+            (left, right) = (Math.Min(left, x - HitboxHalfWidth), Math.Max(right, x + HitboxHalfWidth));
+            (top, bottom) = (Math.Min(top, y - HitboxHeight), Math.Max(bottom, y));
         }
-        if (ends == 0) return;
-        Text(text, WorldToHud(level, new Vector2(sumX / ends, top)) - new Vector2(0, 8), new Vector2(0.5f, 1f), LabelScale, FrameCheckerColor);
+        if (left > right) return false;
+        float middleX = (left + right) / 2, middleY = (top + bottom) / 2;
+        var (position, justify) = side switch
+        {
+            LabelSide.Below => (WorldToHud(level, new Vector2(middleX, bottom)) + new Vector2(0, BoxGap), new Vector2(0.5f, 0f)),
+            LabelSide.Left => (WorldToHud(level, new Vector2(left, middleY)) - new Vector2(BoxGap, 0), new Vector2(1f, 0.5f)),
+            LabelSide.Right => (WorldToHud(level, new Vector2(right, middleY)) + new Vector2(BoxGap, 0), new Vector2(0f, 0.5f)),
+            _ => (WorldToHud(level, new Vector2(middleX, top)) - new Vector2(0, BoxGap), new Vector2(0.5f, 1f)),
+        };
+        Text(text, position, justify, LabelScale, FrameCheckerColor);
+        return true;
     }
 
     static Language pausedLanguage;

@@ -6,7 +6,7 @@ using Monocle;
 namespace Celeste.Mod.StratJournal;
 
 /// The strip along the bottom while the journal plays a strat: the strat's frames as a track, the
-/// spans of its `#@ Check` lines, where playback is, the state and speed, and the controls with the
+/// spans of its `# @Check` lines, where playback is, the state and speed, and the controls with the
 /// player's own button icons. It hides itself while playing untouched (PlaybackControls.BarShown).
 /// Drawn with rectangles and the game's font and icons only.
 public sealed class PlaybackBar : Entity
@@ -67,7 +67,7 @@ public sealed class PlaybackBar : Entity
         Hints();
     }
 
-    // bottom left, for a strat with `#@ Speed` or `#@ Pause`: a box, filled while the author's
+    // bottom left, for a strat with `# @Speed` or `# @Pause`: a box, filled while the author's
     // timing plays (PlaybackControls.ViewerMode is off), and its label; clicking it toggles
     void AuthorTiming()
     {
@@ -86,7 +86,7 @@ public sealed class PlaybackBar : Entity
     float shownSpeed = -1f;
     string speedText = "";
 
-    // the speed playing: the viewer's, or the author's `#@ Speed` in force (none while fast-forwarding)
+    // the speed playing: the viewer's, or the author's `# @Speed` in force (none while fast-forwarding)
     string SpeedText()
     {
         if (PlaybackControls.ViewerMode) return PlaybackControls.SpeedNames[PlaybackControls.SpeedIndex];

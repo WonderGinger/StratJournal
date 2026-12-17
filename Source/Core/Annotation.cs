@@ -1,7 +1,28 @@
+using System.Collections.Generic;
+
 namespace Celeste.Mod.StratJournal;
 
 /// Where a caption sits: at the top, bottom or middle of the screen, or above Madeline.
 public enum AnnotationPlace { Top, Bottom, Center, Player }
+
+/// Which side of what it labels a label is on: a marker's spot, a zone, or a check's boxes (`side=`).
+public enum LabelSide { Above, Below, Left, Right }
+
+public static class LabelSides
+{
+    /// A side= value, or null with the error in `errors`.
+    public static LabelSide? Parse(string text, List<string> errors)
+    {
+        switch (text.ToLowerInvariant())
+        {
+            case "above": return LabelSide.Above;
+            case "below": return LabelSide.Below;
+            case "left": return LabelSide.Left;
+            case "right": return LabelSide.Right;
+            default: errors.Add($"side=\"{text}\" isn't above, below, left or right"); return null;
+        }
+    }
+}
 
 public enum DurationKind { Frames, Line, Until, End }
 
@@ -32,11 +53,12 @@ public sealed class Annotation
     /// A caption, or a marker's or zone's label.
     public string Text { get; set; } = "";
     public AnnotationPlace Place { get; set; }
+    public LabelSide Side { get; set; }
     /// World position, and a zone's size.
     public float X { get; set; }
     public float Y { get; set; }
     public float Width { get; set; }
     public float Height { get; set; }
-    /// A `#@ Check, window`'s values, from the strat's Frame Checker results.
+    /// A `# @Check`'s range's values, from the strat's Frame Checker results; null without them.
     public FrameWindow Window { get; set; }
 }

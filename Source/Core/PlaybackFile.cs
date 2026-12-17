@@ -9,7 +9,7 @@ namespace Celeste.Mod.StratJournal;
 
 /// How the playback file plays a strat.
 /// - Watching from the start (AuthorSpeeds): the strat's breakpoints fast-forward to themselves
-///   without forced stops, each `#@ Speed` line becomes a breakpoint carrying the speed of the
+///   without forced stops, each `# @Speed` line becomes a breakpoint carrying the speed of the
 ///   stretch above it, and one at the end carries the last speed, so it plays to the end.
 /// - Seeking: a `***` at the target makes CelesteTAS fast-forward there and pause. Without
 ///   AuthorSpeeds the strat's breakpoints and Speed lines go and the viewer's speed takes over;
@@ -125,7 +125,7 @@ public sealed record PlaybackFile(List<string> Lines, int[] StratLines)
         return true;
     }
 
-    /// The speed a `#@ Speed, n` line sets, or null for any other line (or a wrong one).
+    /// The speed a `# @Speed, n` line sets, or null for any other line (or a wrong one).
     public static float? Speed(string line)
     {
         string trimmed = line.TrimStart();
@@ -134,7 +134,7 @@ public sealed record PlaybackFile(List<string> Lines, int[] StratLines)
         return SpeedError(annotation, out float speed) == null ? speed : null;
     }
 
-    /// Whether a strat has `#@ Speed` or `#@ Pause` lines: timing of its author's.
+    /// Whether a strat has `# @Speed` or `# @Pause` lines: timing of its author's.
     public static bool HasTiming(IReadOnlyList<string> lines)
     {
         for (int i = 0; i < lines.Count; i++)
@@ -147,7 +147,7 @@ public sealed record PlaybackFile(List<string> Lines, int[] StratLines)
         return false;
     }
 
-    /// What's wrong with a `#@ Speed` line, or null with its speed.
+    /// What's wrong with a `# @Speed` line, or null with its speed.
     public static string SpeedError(AnnotationLine line, out float speed)
     {
         speed = 1f;

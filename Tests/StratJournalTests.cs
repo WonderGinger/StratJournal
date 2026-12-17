@@ -27,10 +27,10 @@ public class StratJournalTests
     [Fact]
     public void CommaArgumentsAndOptions()
     {
-        var l = Line("#@ Zone, 120, -40, 16, 16, label=\"land here\", until=end");
+        var l = Line("#@ Zone, 120, -40, 135, -25, label=\"land here\", until=end");
         Assert.Null(l.Error);
         Assert.Equal("Zone", l.Kind);
-        Assert.Equal(new[] { "120", "-40", "16", "16" }, l.Args);
+        Assert.Equal(new[] { "120", "-40", "135", "-25" }, l.Args);
         Assert.Equal("land here", l.Options["LABEL"]);
         Assert.Equal("end", l.Options["until"]);
     }
@@ -38,8 +38,8 @@ public class StratJournalTests
     [Fact]
     public void SpacesSeparateWhenTheyComeFirstLikeCelesteTas()
     {
-        var l = Line("#@ Zone 120 -40  16 16 for=30");
-        Assert.Equal(new[] { "120", "-40", "16", "16" }, l.Args);
+        var l = Line("#@ Zone 120 -40  135 -25 for=30");
+        Assert.Equal(new[] { "120", "-40", "135", "-25" }, l.Args);
         Assert.Equal(" ", l.Separator);
         Assert.Equal("30", l.Options["for"]);
     }
@@ -120,6 +120,40 @@ public class StratJournalTests
     }
 
     [Fact]
+    public void ZoneTakesTheEdgesCelesteTasCopies()
+    {
+        // CelesteTAS copies a selected area as "left, top, right, bottom", right and bottom inside it
+        var t = Timeline("# @Zone, 244, 34, 263, 43, updash", "   10");
+        Assert.Empty(t.Errors);
+        var zone = t.Annotations.Single();
+        Assert.Equal((244f, 34f, 20f, 10f), (zone.X, zone.Y, zone.Width, zone.Height));
+        Assert.Equal("updash", zone.Text);
+        Assert.Equal(1f, Timeline("# @Zone, 5, 5, 5, 9", "   10").Annotations.Single().Width);
+    }
+
+    [Fact]
+    public void MarkerLabelsGoAboveUnlessASideIsGiven()
+    {
+        var t = Timeline("# @Marker, 1, 2, a", "# @Marker, 1, 2, b, side=Left", "# @Marker, 1, 2, c, side=below", "# @Marker, 1, 2, side=under", "   10");
+        var bySide = t.Annotations.ToDictionary(a => a.Text, a => a.Side);
+        Assert.Equal(LabelSide.Above, bySide["a"]);
+        Assert.Equal(LabelSide.Left, bySide["b"]);
+        Assert.Equal(LabelSide.Below, bySide["c"]);
+        Assert.Contains("side=\"under\" isn't above, below, left or right", Assert.Single(t.Errors).Message);
+    }
+
+    [Fact]
+    public void ZoneLabelsGoAboveUnlessASideIsGiven()
+    {
+        var t = Timeline("# @Zone, 1, 2, 3, 4, a", "# @Zone, 1, 2, 3, 4, b, side=right", "# @Zone, 1, 2, 3, 4, label=c, side=Below", "# @Zone, 1, 2, 3, 4, d, side=inside", "   10");
+        var bySide = t.Annotations.ToDictionary(a => a.Text, a => a.Side);
+        Assert.Equal(LabelSide.Above, bySide["a"]);
+        Assert.Equal(LabelSide.Right, bySide["b"]);
+        Assert.Equal(LabelSide.Below, bySide["c"]);
+        Assert.Contains("side=\"inside\" isn't above, below, left or right", Assert.Single(t.Errors).Message);
+    }
+
+    [Fact]
     public void StudiosSpacedFormIsTheSameAnnotation()
     {
         var t = Timeline("   20", "# @ Text, a, for=line", "   12,R");
@@ -133,7 +167,7 @@ public class StratJournalTests
         var t = Timeline(
             "#@ Text",
             "#@ Marker, 1",
-            "#@ Zone, 1, 2, 0, 4",
+            "#@ Zone, 3, 2, 1, 4",
             "#@ Zone, 1, 2, 3, x",
             "#@ Text, hi, at=left",
             "#@ Text, hi, colour=red",
@@ -148,8 +182,8 @@ public class StratJournalTests
         Assert.Contains("Text needs the text", messages[0]);
         Assert.Equal(1, t.Errors[0].Line);
         Assert.Contains("Marker needs x and y", messages[1]);
-        Assert.Contains("width and height must be above 0", messages[2]);
-        Assert.Contains("height \"x\" isn't a number", messages[3]);
+        Assert.Contains("right and bottom can't be less than", messages[2]);
+        Assert.Contains("bottom \"x\" isn't a number", messages[3]);
         Assert.Contains("at=\"left\"", messages[4]);
         Assert.Contains("no option \"colour\"", messages[5]);
         Assert.Contains("no annotation kind \"Arrow\"", messages[6]);
@@ -298,7 +332,7 @@ public class StratJournalTests
     public void EntryReadsItsHeaderAndErrors()
     {
         var e = JournalIndex.Parse(
-            "console load 1 1\n#@ Strat, \"First jump\"\n#@ Tags, tech, cycle\n#@ Note, Works with 2 dashes\n#@ Tex, oops\n   10,R\n#@ Text, hi\n   5\n#lvl_1",
+            "console load 1 1\n#@ Strat, \"First jump\"\n#@ Checkpoint, Start\n#@ Tags, tech, cycle\n#@ Note, Works with 2 dashes\n#@ Tex, oops\n   10,R\n#@ Text, hi\n   5\n#lvl_1",
             "7a/jump.tas", "7a");
         Assert.Equal("First jump", e.Name);
         Assert.Equal(new[] { "tech", "cycle" }, e.Tags);
@@ -307,17 +341,22 @@ public class StratJournalTests
         Assert.True(e.LoadsLevel);
         Assert.Equal(1, e.Annotations);
         var error = Assert.Single(e.Errors);
-        Assert.StartsWith("line 5: no annotation kind \"Tex\"", error);
+        Assert.StartsWith("line 6: no annotation kind \"Tex\"", error);
     }
 
     [Fact]
-    public void NameDefaultsToTheFileName()
+    public void AnUnnamedStratIsCalledByWhatItIs()
     {
-        var e = JournalIndex.Parse("#@ Strat\n#lvl_a\n   5", "some/corner kick.tas");
-        Assert.Equal("corner kick", e.Name);
+        // the file name means nothing: a strat without a name is labelled by its kinds, authors or room
+        var e = JournalIndex.Parse("#@ Strat\n#@ Checkpoint, Start\n#lvl_a\n   5", "some/corner kick.tas");
+        Assert.Equal("", e.Name);
         Assert.False(e.Named);
         Assert.Empty(e.Errors);
         Assert.False(e.LoadsLevel);
+        Assert.Equal("a", JournalRooms.Label(e));
+        Assert.Equal("someone", JournalRooms.Label(JournalIndex.Parse("#@ Strat\n#@ Credit, someone\n#lvl_a\n   5", "x.tas")));
+        // a listed strat says its checkpoint
+        Assert.Contains(JournalIndex.Parse("#@ Strat\n#lvl_a\n   5", "x.tas").Errors, m => m.Contains("# @Checkpoint"));
     }
 
     [Fact]
@@ -348,7 +387,7 @@ public class StratJournalTests
             Write("notes.txt", "x");
 
             var entries = JournalIndex.Load(root);
-            Assert.Equal(new[] { "b", "a", "Zed" }, entries.Select(e => e.Name));
+            Assert.Equal(new[] { "b.tas", "a.tas", "z.tas" }, entries.Select(e => Path.GetFileName(e.Path)));
             Assert.Equal(new[] { "", "7a", "7a" }, entries.Select(e => e.Folder));
             Assert.True(entries[0].LoadsLevel);
             Assert.False(entries[1].LoadsLevel);
@@ -360,20 +399,6 @@ public class StratJournalTests
             Directory.Delete(root, true);
         }
         Assert.Empty(JournalIndex.Load(root));
-    }
-
-    [Theory]
-    [InlineData("7a 1500m yudrop - yujene", "1500 M", "yujene")]
-    [InlineData("4a old trail blockless 1f jump half grav", "Old Trail", null)]
-    [InlineData("8a arb hot and cold c-01", "Hot and Cold", null)]
-    [InlineData("3a start 06-b extended demohyper", "Start", null)]
-    [InlineData("5b pillarless - tiyo", null, "tiyo")]
-    [InlineData("restart practice", null, null)]
-    public void FileNamesSuggestACheckpointAndCredit(string name, string checkpoint, string credit)
-    {
-        string[] checkpoints = { "Start", "500 M", "1000 M", "1500 M", "Old Trail", "Hot and Cold", "Into the Core" };
-        Assert.Equal(checkpoint, FileNameHints.Checkpoint(name, checkpoints));
-        Assert.Equal(credit, FileNameHints.Credit(name));
     }
 
     [Fact]
@@ -419,12 +444,10 @@ public class StratJournalTests
     [Fact]
     public void SearchFiltersAndText()
     {
-        var a = JournalIndex.Parse("#@ Tags, cycle, tech\n#@ Category, ARB, Any%\n#@ Credit, someone\nconsole load 7 a-00\n#lvl_a-01\n   5", "7a 1500m yudrop.tas");
+        var a = JournalIndex.Parse("#@ Strat, yudrop\n#@ Checkpoint, 1500 M\n#@ Tags, cycle, tech\n#@ Category, ARB, Any%\n#@ Credit, someone\nconsole load 7 a-00\n#lvl_a-01\n   5", "7a 1500m yudrop.tas");
         a.Chapter = "The Summit";
-        a.CheckpointSuggestion = "1500 M";
-        var b = JournalIndex.Parse("#@ Note, a door clip\n#@ Txt, x\nconsole load 5 b-02\n   5", "5a depths rcb - author.tas");
+        var b = JournalIndex.Parse("#@ Note, a door clip\n#@ Credit, author\n#@ Txt, x\nconsole load 5 b-02\n   5", "5a depths rcb - author.tas");
         b.Chapter = "Mirror Temple";
-        b.CreditSuggestion = "author";
         var all = new[] { a, b };
         List<JournalEntry> Find(JournalQuery q) => JournalSearch.Find(all, q);
 
@@ -437,6 +460,8 @@ public class StratJournalTests
         Assert.Equal(new[] { a }, Find(new JournalQuery { Category = "any%" }));
         Assert.Equal(new[] { a }, Find(new JournalQuery { Text = "TECH" }));
         Assert.Equal(new[] { b }, Find(new JournalQuery { Text = "author" }));
+        // file names mean nothing, in search too
+        Assert.Empty(Find(new JournalQuery { Text = "depths rcb" }));
         Assert.Equal(all, Find(new JournalQuery()));
         Assert.Equal(new[] { "Any%", "ARB" }, JournalSearch.Values(all, JournalSearch.Categories));
     }
@@ -445,8 +470,8 @@ public class StratJournalTests
     public void OnlyAStratLineListsAFile()
     {
         var draft = JournalIndex.Parse("#@ Tags, cycle\nconsole load 7 a-00\n   5", "7a draft.tas");
-        var named = JournalIndex.Parse("#@ Strat, Yudrop\nconsole load 7 a-00\n#lvl_a-01\n   5", "7a yudrop.tas");
-        var unnamed = JournalIndex.Parse("#@ Strat\nconsole load 7 a-00\n#lvl_a-01\n   5", "7a unnamed.tas");
+        var named = JournalIndex.Parse("#@ Strat, Yudrop\n#@ Checkpoint, 1500 M\nconsole load 7 a-00\n#lvl_a-01\n   5", "7a yudrop.tas");
+        var unnamed = JournalIndex.Parse("#@ Strat\n#@ Checkpoint, 1500 M\nconsole load 7 a-00\n#lvl_a-01\n   5", "7a unnamed.tas");
         Assert.False(draft.Listed);
         Assert.Empty(draft.Errors);
         Assert.True(named.Listed && named.Named);
@@ -465,7 +490,7 @@ public class StratJournalTests
     [InlineData("#@ Room, lvl_a-00\nconsole load 7 a-00\n   5", "a-00", 0)]
     public void AStratIsAboutOneRoom(string body, string room, int errors)
     {
-        var e = JournalIndex.Parse("#@ Strat\n" + body, "s.tas");
+        var e = JournalIndex.Parse("#@ Strat\n#@ Checkpoint, Start\n" + body, "s.tas");
         Assert.Equal(room, e.StratRoom);
         Assert.Equal(errors, e.Errors.Count);
     }
@@ -477,6 +502,11 @@ public class StratJournalTests
         Assert.Equal("2026-12-14", e.Date);
         Assert.Equal(new[] { "a", "b", "c" }, e.Credits);
         Assert.Single(JournalIndex.Parse("#@ Date, 14/12/2026\n   5", "s.tas").Errors);
+        // a month or a year when the day isn't known; nothing else
+        Assert.Equal("2019", JournalIndex.Parse("#@ Date, 2019\n   5", "s.tas").Date);
+        Assert.Equal("2019-06", JournalIndex.Parse("#@ Date, 2019-06\n   5", "s.tas").Date);
+        Assert.Single(JournalIndex.Parse("#@ Date, unknown\n   5", "s.tas").Errors);
+        Assert.Single(JournalIndex.Parse("#@ Date, 2019-6\n   5", "s.tas").Errors);
         Assert.Equal(new[] { e }, JournalSearch.Find(new[] { e }, new JournalQuery { Text = "b" }));
 
         // dates: from a day, month or year on, or before it; undated strats match neither
@@ -495,8 +525,8 @@ public class StratJournalTests
     {
         JournalEntry Strat(string text, string chapter, int order, string checkpoint)
         {
-            var e = JournalIndex.Parse("#@ Strat" + text, "s.tas");
-            (e.Chapter, e.Resolved, e.RoomCheckpoint) = (chapter, order, checkpoint);
+            var e = JournalIndex.Parse($"#@ Strat{text}\n#@ Checkpoint, {checkpoint}", "s.tas");
+            (e.Chapter, e.Resolved) = (chapter, order);
             return e;
         }
         var late = Strat("\n#lvl_c-09\n   5", "Golden Ridge", 4, "Old Trail");
@@ -504,11 +534,10 @@ public class StratJournalTests
         var sameRoom = Strat(", Named one\n#lvl_c-09\n   5", "Golden Ridge", 4, "Old Trail");
         var start = Strat("\n#lvl_a-00\n   5", "Golden Ridge", 4, "Start");
         var city = Strat("\n#lvl_1\n   5", "Forsaken City", 1, "Start");
-        // the file's own checkpoint wins over the map's
-        var named = Strat("\n#@ Checkpoint, Start\n#lvl_c-04\n   5", "Golden Ridge", 4, "Old Trail");
+        var named = Strat("\n#lvl_c-04\n   5", "Golden Ridge", 4, "start");
         var order = new Dictionary<string, int> { ["Start"] = 0, ["Old Trail"] = 2 };
 
-        var book = JournalRooms.Group(new[] { late, early, sameRoom, start, city, named }, e => e.Resolved, e => order[JournalRooms.Checkpoint(e)]);
+        var book = JournalRooms.Group(new[] { late, early, sameRoom, start, city, named }, e => e.Resolved, e => order[e.Checkpoint == "start" ? "Start" : e.Checkpoint]);
         Assert.Equal(new[] { "Forsaken City A", "Golden Ridge A" }, book.Select(c => c.Chapter));
         var ridge = book[1];
         Assert.Equal(new[] { "Start", "Old Trail" }, ridge.Checkpoints.Select(c => c.Checkpoint));
@@ -535,49 +564,12 @@ public class StratJournalTests
     }
 
     [Fact]
-    public void BookPagesFollowChapterThenCheckpointOrder()
-    {
-        JournalEntry Strat(string name, string chapter, int order, int checkpoint)
-        {
-            var e = JournalIndex.Parse($"#@ Strat, {name}\n   5", name + ".tas");
-            (e.Chapter, e.Resolved) = (chapter, order);
-            e.CheckpointSuggestion = checkpoint.ToString();
-            return e;
-        }
-        // Resolved stands in for the chapter's place in the game; the checkpoint for its order
-        var summitLate = Strat("b", "The Summit", 7, 2);
-        var summitEarly = Strat("z", "The Summit", 7, 1);
-        var summitSame = Strat("a", "The Summit", 7, 2);
-        var city = Strat("city", "Forsaken City", 1, 1);
-        var noChapter = Strat("loose", null, 0, 0);
-        var city2 = Strat("city2", "Forsaken City", 1, 0);
-        var city3 = Strat("city3", "Forsaken City", 1, 3);
-
-        var pages = JournalBook.Pages(new[] { summitLate, noChapter, summitEarly, city, summitSame, city2, city3 },
-            e => e.Resolved, e => int.Parse(e.CheckpointSuggestion), perPage: 2, other: "Other");
-        Assert.Equal(new[] { "Forsaken City A", "Forsaken City A (2)", "The Summit A", "The Summit A (2)", "Other" }, pages.Select(p => p.Title));
-        Assert.Equal(new[] { city2, city }, pages[0].Strats);
-        Assert.Equal(new[] { city3 }, pages[1].Strats);
-        Assert.Equal(new[] { summitEarly, summitSame }, pages[2].Strats);
-        Assert.Equal(new[] { summitLate }, pages[3].Strats);
-        Assert.Equal(new[] { noChapter }, pages[4].Strats);
-
-        var contents = JournalBook.Contents(pages);
-        Assert.Equal(new[]
-        {
-            new ContentsLine("Forsaken City A", 0, 3),
-            new ContentsLine("The Summit A", 2, 3),
-            new ContentsLine("Other", 4, 1),
-        }, contents);
-    }
-
-    [Fact]
     public void NearbyGroupsByRoomThenCheckpointThenChapter()
     {
         JournalEntry Strat(string text, string sid, string checkpoint, int side = 0)
         {
-            var e = JournalIndex.Parse(text, "s.tas");
-            (e.AreaSid, e.Side, e.CheckpointSuggestion) = (sid, side, checkpoint);
+            var e = JournalIndex.Parse(checkpoint == null ? text : $"#@ Checkpoint, {checkpoint}\n{text}", "s.tas");
+            (e.AreaSid, e.Side) = (sid, side);
             return e;
         }
         var inRoom = Strat("console load 7 a-00\n#lvl_a-01\n   5", "Celeste/7-Summit", "Start");
@@ -633,7 +625,7 @@ public class StratJournalTests
             File.WriteAllText(c, "   5");
             var third = JournalCache.Refresh(folders, JournalCache.Load(index, out _), out changed, out _);
             Assert.True(changed);
-            Assert.Equal(new[] { "A", "Bee", "c" }, third.Select(e => e.Name));
+            Assert.Equal(new[] { "A", "Bee", "" }, third.Select(e => e.Name));
             Assert.Equal("worked out", third[0].Chapter);
             Assert.Null(third[1].Chapter);
             JournalCache.Save(index, third);
@@ -785,31 +777,30 @@ public class StratJournalTests
     }
 
     [Fact]
-    public void MarkedFrameCheckerLinesBecomeCaptionsForTheLineBelow()
+    public void MarkedFrameCheckerLinesShowTheirTextForTheLineBelow()
     {
         var t = Timeline(
             "console load 4 1 2", "   1", "  36", "***", "   4,R,Z",
-            "#@ Check", "# range: 10..12", "  12,R",
-            "# range: 0..4", "#@ Check, caption", "   0,R,D",
-            "#@ Check, caption, \"hold left until the corner\"", "# until: X < 4177", "# timeout: 16", "  32,L",
+            "#@ Check, a", "# range: 10..12", "  12,R",
+            "# range: 0..4", "#@ Check, b", "   0,R,D",
+            "#@ Check, \"hold left until the corner\"", "# until: X < 4177", "# timeout: 16", "  32,L",
             "# range: 3..5", "   4,L",                        // not marked: hidden
-            "#@ Check", "# range: -10..10", "Invoke Player.MoveH 0",
-            "#@ Check", "## range: 1..2", "# fail: Y > -1140", "   6,L",
-            "#@ Check", "   9,R");                           // no Frame Checker line: a mistake
+            "#@ Check, c", "# range: -10..10", "Invoke Player.MoveH 0",
+            "#@ Check, d", "## range: 1..2", "# fail: Y > -1140", "   6,L",
+            "#@ Check, e", "   9,R",                        // no Frame Checker line: a mistake
+            "#@ Check", "# range: 1..2", "   2,R");       // no text: a mistake
         Assert.Equal(new[]
         {
-            ("tries 10-12f", 41, 71),
-            ("tries 0-4f", 53, 83),
+            ("a", 41, 71),
+            ("b", 53, 83),
             ("hold left until the corner", 53, 85),
-            ("tries -10..10", 89, 119),
-            ("fails if Y > -1140", 89, 119),
+            ("c", 89, 119),
+            ("d", 89, 119),
         }, t.Annotations.Select(a => (a.Text, a.Start, a.End)));
         Assert.All(t.Annotations, a => Assert.IsType<FrameCheckerKind>(a.Kind));
-        var error = Assert.Single(t.Errors);
-        Assert.Equal(25, error.Line);
-        Assert.Contains("no Frame Checker line", error.Message);
+        Assert.Equal(new[] { (27, "Check needs the text to show"), (25, "no Frame Checker line (# range, until, fail) for the same input line") },
+            t.Errors.Select(e => (e.Line, e.Message)));
 
-        Assert.Contains("not \"line\"", Timeline("#@ Check, line", "# range: 1..2", "   2,R").Errors.Single().Message);
         Assert.Empty(Timeline("# range: 1..2", "   2,R").Annotations);
     }
 
@@ -820,7 +811,7 @@ public class StratJournalTests
         + string.Concat(values.Select((v, trial) =>
             $"{trial},0,{start},{end},{v},\"{keys}\",8300.5,-3460,90,0,0,{70 + v}\n{trial},1,0,0,0,,8420,-3470,90,-40,0,{100 + v}\n"));
 
-    static readonly string[] Strat = { "console load 4 8196 -3460", "   1", "  36", "#@ Check", "# range: 13..14", "  13,R,Z", "## range: 1..2", "  20,R", "# until: WallR", "  17,R" };
+    static readonly string[] Strat = { "console load 4 8196 -3460", "   1", "  36", "#@ Check, x", "# range: 13..14", "  13,R,Z", "## range: 1..2", "  20,R", "# until: WallR", "  17,R" };
 
     [Fact]
     public void FrameCheckerExportsAreReadAndMatchedToTheStrat()
@@ -890,8 +881,8 @@ public class StratJournalTests
     static readonly string[] WindowStrat =
     {
         "console load 4 8196 -3460", "   1", "  36",
-        "#@ Check, window", "# range: 13..14", "  13,R,Z",
-        "#@ Check, window, \"2f window\"", "# range: 1..3", "   1,R,D",
+        "#@ Check, \"jump\"", "# range: 13..14", "  13,R,Z",
+        "#@ Check, \"2f window\"", "# range: 1..3", "   1,R,D",
         "  10,R",
     };
 
@@ -908,10 +899,9 @@ public class StratJournalTests
         // the strat plays 13 and 1; 14 only worked with 2, and 3 was never written
         var t = WindowTimeline(TwoRangeExport((13, 1), (14, 2), (13, 2)), WindowStrat);
         Assert.Empty(t.Errors);
-        Assert.False(t.WindowWithoutResults);
+        Assert.False(t.RangeWithoutResults);
         var (rz, rd) = (t.Annotations[0], t.Annotations[1]);
-        // above the window: only the check's own words
-        Assert.Equal("", rz.Text);
+        Assert.Equal("jump", rz.Text);
         Assert.Equal((13, 14, 13), (rz.Window.Start, rz.Window.End, rz.Window.Own));
         Assert.Equal(new[] { WindowState.Works, WindowState.WithOtherInputs }, rz.Window.States);
         Assert.Equal("2f window", rd.Text);
@@ -922,27 +912,73 @@ public class StratJournalTests
         Assert.Equal(new (float, float)?[] { (8354, -3415), (8355, -3415), null }, rd.Window.Ends);
         Assert.Equal((37, 67), (rz.Start, rz.End));
 
-        // without results: captions, and the journal is told
+        // without results: at the bottom, and the journal is told
         var bare = WindowTimeline(null, WindowStrat);
         Assert.Empty(bare.Errors);
-        Assert.True(bare.WindowWithoutResults);
-        Assert.Equal("tries 13-14f", bare.Annotations[0].Text);
+        Assert.True(bare.RangeWithoutResults);
+        Assert.Equal("jump", bare.Annotations[0].Text);
         Assert.Null(bare.Annotations[0].Window);
 
-        // results for other ranges, and a window without a range
+        // results for other ranges; a check with no range needs none
         Assert.Contains("don't fit: it varied 1 lines, the strat has 2", WindowTimeline(Export(13, 14, "R,Z", 13), WindowStrat).Errors[0].Message);
-        Assert.Contains("window needs a # range:", WindowTimeline(null, "#@ Check, window", "# until: WallR", "   5,R").Errors.Single().Message);
+        var untilOnly = WindowTimeline(null, "#@ Check, x", "# until: WallR", "   5,R");
+        Assert.Empty(untilOnly.Errors);
+        Assert.False(untilOnly.RangeWithoutResults);
     }
 
     [Fact]
-    public void AWindowWithoutAnExportIsAMistakeOnTheStratsPage()
+    public void ChecksGoOnTheSideTheyAskFor()
+    {
+        string[] strat =
+        {
+            "console load 4 8196 -3460", "   1", "  36",
+            "# @Check, x, side=left", "# range: 13..14", "  13,R,Z",
+            "# @Check, \"then down\", side=below", "# range: 1..3", "   1,R,D",
+            "  10,R",
+        };
+        var t = WindowTimeline(TwoRangeExport((13, 1), (14, 2), (13, 2)), strat);
+        Assert.Empty(t.Errors);
+        Assert.False(t.RangeWithoutResults);
+        var (rz, rd) = (t.Annotations[0], t.Annotations[1]);
+        Assert.Equal(("x", LabelSide.Left), (rz.Text, rz.Side));
+        Assert.Equal(new (float, float)?[] { (8229, -3463), (8230, -3463) }, rz.Window.Ends);
+        Assert.Equal(("then down", LabelSide.Below), (rd.Text, rd.Side));
+        Assert.NotNull(rd.Window);
+
+        Assert.Equal(LabelSide.Above, WindowTimeline(null, "# @Check, x", "# range: 1..2", "   2,R").Annotations.Single().Side);
+        Assert.Contains("side=\"up\" isn't above", WindowTimeline(null, "# @Check, x, side=up", "# range: 1..2", "   2,R").Errors.Single().Message);
+        Assert.Contains("no option \"at\" (there's side, for, until and lead)", WindowTimeline(null, "# @Check, x, at=top", "# range: 1..2", "   2,R").Errors.Single().Message);
+    }
+
+    [Fact]
+    public void ChecksTakeTheTimingOptionsOfOtherAnnotations()
+    {
+        // the line starts on frame 37 and lasts 13 frames: 30 by default
+        Assert.Equal((37, 67), Frames(WindowTimeline(null, "console load 4 1 2", "   1", "  36", "# @Check, x", "# range: 13..14", "  13,R,Z", "  40,R")));
+        Assert.Equal((17, 67), Frames(WindowTimeline(null, "console load 4 1 2", "   1", "  36", "# @Check, x, lead=20", "# range: 13..14", "  13,R,Z", "  40,R")));
+        Assert.Equal((37, 42), Frames(WindowTimeline(null, "console load 4 1 2", "   1", "  36", "# @Check, x, for=5", "# range: 13..14", "  13,R,Z", "  40,R")));
+        Assert.Equal((27, 60), Frames(WindowTimeline(null, "console load 4 1 2", "   1", "  36", "# @Check, x, lead=10, until=Land", "# range: 13..14", "  13,R,Z", "  10,R", "#Land", "  30,R")));
+        var wrong = WindowTimeline(null, "console load 4 1 2", "   1", "  36", "# @Check, x, until=Nowhere", "# range: 13..14", "  13,R,Z");
+        Assert.Contains("no section or label \"Nowhere\"", wrong.Errors.Single().Message);
+        Assert.Equal(4, wrong.Errors.Single().Line);
+
+        static (int, int) Frames(AnnotationTimeline t)
+        {
+            Assert.Empty(t.Errors);
+            var a = t.Annotations.Single();
+            return (a.Start, a.End);
+        }
+    }
+
+    [Fact]
+    public void ARangeCheckWithoutAnExportIsAMistakeOnTheStratsPage()
     {
         string folder = Path.Combine(Path.GetTempPath(), "wm-journal-" + Guid.NewGuid().ToString("N")), strat = Path.Combine(folder, "strat.tas");
         Directory.CreateDirectory(folder);
         try
         {
             File.WriteAllLines(strat, WindowStrat);
-            Assert.Contains(JournalIndex.Read(strat, "").Errors, e => e.Contains("Check, window draws from the Frame Checker results"));
+            Assert.Contains(JournalIndex.Read(strat, "").Errors, e => e.Contains("placed by the Frame Checker results"));
             File.WriteAllText(Path.Combine(folder, "experiment.csv"), TwoRangeExport((13, 1)));
             var e = JournalIndex.Read(strat, "");
             Assert.Empty(e.Errors);

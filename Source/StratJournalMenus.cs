@@ -21,8 +21,6 @@ public static class StratJournalMenus
     {
         options.Add(new TextMenu.OnOff(Dialog.Clean(DialogIds.JournalAnnotationsId), Settings.Annotations)
             .Change(on => { Settings.Annotations = on; StratJournalModule.Instance.SaveSettings(); }));
-        options.Add(new TextMenu.OnOff(Dialog.Clean(DialogIds.JournalLoopId), Settings.Loop)
-            .Change(on => { Settings.Loop = on; StratJournalModule.Instance.SaveSettings(); }));
         // only for authors: those with working copies
         if (Settings.Folders.Exists(f => !string.IsNullOrWhiteSpace(f)))
             options.Add(new TextMenu.OnOff(Dialog.Clean(DialogIds.AuthorModeId), Settings.AuthorMode)
@@ -112,7 +110,7 @@ public static class StratJournalMenus
 
     static TextMenu.Button Button(string label, Action pressed) => (TextMenu.Button)new TextMenu.Button(label).Pressed(pressed);
 
-    internal static TextMenu.Item EntryButton(JournalEntry entry, Action open) => Button(entry.Name, open);
+    internal static TextMenu.Item EntryButton(JournalEntry entry, Action open) => Button(JournalRooms.Label(entry), open);
 
     /// Opens a menu over another (one of these pages or Mod Options), which stops taking input and
     /// is hidden until it's closed, then comes back as it was.
@@ -162,7 +160,7 @@ public static class StratJournalMenus
 
         // the choices are the values the strats have; a kept filter whose value is gone becomes Any
         var chapters = JournalSearch.Values(entries, e => new[] { e.ChapterSide });
-        var checkpoints = JournalSearch.Values(entries, e => new[] { e.EffectiveCheckpoint });
+        var checkpoints = JournalSearch.Values(entries, e => new[] { e.Checkpoint });
         var categories = JournalSearch.Values(entries, JournalSearch.Categories);
         query.Chapter = Kept(query.Chapter, chapters);
         query.Checkpoint = Kept(query.Checkpoint, checkpoints);
@@ -217,7 +215,7 @@ public static class StratJournalMenus
     {
         var menu = new TextMenu();
         menu.OnESC = menu.OnCancel = menu.OnPause = () => { menu.RemoveSelf(); back(); };
-        menu.Add(new TextMenu.Header(entry.Name));
+        menu.Add(new TextMenu.Header(JournalRooms.Label(entry)));
         foreach (string line in Details(entry)) menu.Add(new TextMenu.SubHeader(line, false));
 
         menu.Add(Button(Dialog.Clean(DialogIds.JournalWatchId), () => { if (StratJournalManager.Watch(entry)) leaving?.Invoke(); }));
@@ -235,9 +233,9 @@ public static class StratJournalMenus
     {
         string rooms = entry.Rooms.Count == 0 ? "" : ": " + string.Join(", ", entry.Rooms.Take(RoomsShown)) + (entry.Rooms.Count > RoomsShown ? ", ..." : "");
         yield return entry.ChapterSide + rooms;
-        if (entry.EffectiveCheckpoint.Length > 0) yield return "Checkpoint: " + entry.EffectiveCheckpoint;
+        if (entry.Checkpoint.Length > 0) yield return "Checkpoint: " + entry.Checkpoint;
         if (entry.Category.Length > 0) yield return "Category: " + entry.Category;
-        if (entry.EffectiveCredits.Count > 0) yield return "By " + string.Join(", ", entry.EffectiveCredits);
+        if (entry.Credits.Count > 0) yield return "By " + string.Join(", ", entry.Credits);
         if (entry.Date.Length > 0) yield return entry.Date;
         if (entry.Tags.Count > 0) yield return "Tags: " + string.Join(", ", entry.Tags);
         foreach (string line in entry.Note.Split('\n').Where(l => l.Length > 0)) yield return line;

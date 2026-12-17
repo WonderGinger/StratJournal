@@ -266,7 +266,7 @@ public class OuiStratJournal : Oui
         var categories = JournalSearch.Categories(e).ToList();
         if (categories.Count > 0) yield return string.Join(", ", categories);
         if (e.Tags.Count > 0) yield return "Tags: " + string.Join(", ", e.Tags);
-        if (e.EffectiveCredits.Count > 0) yield return "By " + string.Join(", ", e.EffectiveCredits);
+        if (e.Credits.Count > 0) yield return "By " + string.Join(", ", e.Credits);
         if (e.Date.Length > 0) yield return e.Date;
         foreach (string line in e.Note.Split('\n'))
             if (line.Length > 0) yield return line;

@@ -8,7 +8,7 @@ namespace Celeste.Mod.StratJournal;
 
 /// The viewer's controls while the journal plays a strat (never for a TAS run from Studio): play
 /// and pause, a frame either way, slower speeds, restart, stop, and seeking on the bar.
-/// - From the start, the strat plays at its author's `#@ Speed`s and stops at their `#@ Pause`s.
+/// - From the start, the strat plays at its author's `# @Speed`s and stops at their `# @Pause`s.
 ///   Pausing, stepping, seeking or picking a speed hands it to the viewer (ViewerMode), without
 ///   either, until Restart.
 /// - A watch begun in the overworld from the start settles on the level's first frame until the
@@ -84,7 +84,7 @@ public static class PlaybackControls
         bool author = ViewerMode;
         if (author) SpeedIndex = 0;
         Seek(TasBridge.Played, Playing, author);
-        // a strat the journal can't seek in keeps its file: only its `#@ Pause`s follow the toggle
+        // a strat the journal can't seek in keeps its file: only its `# @Pause`s follow the toggle
         if (SeekingTo == null) ViewerMode = !author;
     }
 
@@ -176,7 +176,7 @@ public static class PlaybackControls
         TasBridge.Pause();
     }
 
-    // the viewer stopped it: from here it's theirs, without the author's speeds and `#@ Pause`s
+    // the viewer stopped it: from here it's theirs, without the author's speeds and `# @Pause`s
     // (the same frame again, from a file without them)
     static void PauseByHand()
     {
@@ -203,7 +203,7 @@ public static class PlaybackControls
         else if (Playing) { paceCount = 0; if (!Pacing) TasBridge.Resume(); }
     }
 
-    /// From a frame on, playing at the viewer's speed (a loop, or play at the end).
+    /// From a frame on, playing on with the author's timing or at the viewer's speed (play at the end).
     public static void PlayFrom(int frame) => Seek(frame, play: true, author: !ViewerMode);
 
     static void Seek(int frame, bool play, bool author = false)

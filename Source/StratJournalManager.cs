@@ -17,7 +17,7 @@ public static class StratJournalManager
 {
     public const string Tag = "StratJournal";
     const string PopupId = "StratJournal";
-    const int LoopDelay = 30, StartTimeout = 600, ErrorsShown = 8;
+    const int StartTimeout = 600, ErrorsShown = 8;
 
     static StratJournalSettings Settings => StratJournalModule.Settings;
 
@@ -32,7 +32,7 @@ public static class StratJournalManager
     /// The one file Watch plays (see PlaybackFile); Studio can keep it open.
     public static string PlaybackPath => Path.Combine(Everest.PathSettings, "StratJournal", "playback.tas");
 
-    /// The strats people browse: those with a `#@ Strat` line that can be watched here. The index
+    /// The strats people browse: those with a `# @Strat` line that can be watched here. The index
     /// holds drafts too. Mistakes are for the strat's author: the log, and Studio while it plays.
     public static List<JournalEntry> Entries { get; private set; } = new();
     /// The annotations of CelesteTAS's current file, rebuilt after each of its parses.
@@ -50,10 +50,10 @@ public static class StratJournalManager
     // CelesteTAS's file before watching, given back after: Studio sends its file only when it
     // connects or opens one, so its play key would keep playing the strat
     static string fileBefore;
-    static bool sawRunning, atEnd;
-    static int startFrames, endFrames;
+    static bool sawRunning;
+    static int startFrames;
     static string shownErrors;
-    // the last Frame Checker export read for a window, by its path and stamp
+    // the last Frame Checker export read, by its path and stamp
     static (string Path, long Stamp, FrameCheckerRun Run) results;
 
     public static void Load()
@@ -122,41 +122,33 @@ public static class StratJournalManager
     // ---- working out what the files don't say -------------------------------------------
 
     /// Raise when Resolve works something out differently, so indexed strats are done again.
-    const int ResolveVersion = 3;
+    const int ResolveVersion = 4;
+    // room → checkpoint per chapter side, only to tell which checkpoint the player is in
     static readonly Dictionary<(string Sid, int Side), Dictionary<string, string>> sectionsByChapter = new();
 
-    /// The chapter as installed, a position start's room, where the strat's room is on the map, and
-    /// suggestions for the checkpoint and credit (from the file name, else from the map).
+    /// The chapter as installed and a position start's room. Its checkpoint is `# @Checkpoint` as
+    /// written: strats are checked before they're published.
     static void Resolve(JournalEntry entry)
     {
         entry.Resolved = ResolveVersion;
-        string fileName = Path.GetFileNameWithoutExtension(entry.Path);
-        entry.CreditSuggestion = FileNameHints.Credit(fileName);
-        (entry.AreaSid, entry.Chapter, entry.CheckpointSuggestion, entry.CheckpointFrom) = (null, null, null, null);
-        entry.RoomCheckpoint = null;
+        (entry.AreaSid, entry.Chapter) = (null, null);
         if (Area(entry) is not AreaData area || entry.Side >= area.Mode.Length || area.Mode[entry.Side]?.MapData is not MapData map) return;
         entry.AreaSid = area.SID;
         entry.Chapter = Dialog.Clean(area.Name);
         AddStartRoom(entry, map);
-
-        var sections = Sections(area, entry.Side);
-        if (entry.StratRoom != null && sections.TryGetValue(entry.StratRoom, out string section)) entry.RoomCheckpoint = section;
-
-        var checkpoints = Checkpoints(area, entry.Side);
-        if (FileNameHints.Checkpoint(fileName, checkpoints.Select(c => c.Name)) is string named)
-            (entry.CheckpointSuggestion, entry.CheckpointFrom) = (named, "file name");
-        else if ((entry.StratRoom ?? entry.Rooms.FirstOrDefault()) is string room && sections.TryGetValue(room, out string first))
-            (entry.CheckpointSuggestion, entry.CheckpointFrom) = (first, "map");
     }
 
-    /// A chapter side's checkpoints in order, as (first room, name): its start, then the rest.
+    /// A chapter side's checkpoints in order, as (first room, name): its start, then the rest. The
+    /// names are English in every language, as strats write them in `# @Checkpoint`.
     static List<(string Room, string Name)> Checkpoints(AreaData area, int side)
     {
         var mode = area.Mode[side];
+        var english = Dialog.Languages.GetValueOrDefault("english");
+        string Name(string key, string otherwise) => english != null && Dialog.Has(key, english) ? Dialog.Clean(key, english) : otherwise;
         var list = new List<(string, string)>();
-        if (mode.MapData?.StartLevel()?.Name is string start) list.Add((start, Dialog.Clean("overworld_start")));
+        if (mode.MapData?.StartLevel()?.Name is string start) list.Add((start, Name("overworld_start", "Start")));
         foreach (var checkpoint in mode.Checkpoints ?? Array.Empty<CheckpointData>())
-            list.Add((checkpoint.Level, Dialog.Has(checkpoint.Name) ? Dialog.Clean(checkpoint.Name) : checkpoint.Level));
+            list.Add((checkpoint.Level, Name(checkpoint.Name, checkpoint.Level)));
         return list;
     }
 
@@ -191,13 +183,13 @@ public static class StratJournalManager
     public static int ChapterOrder(JournalEntry entry) =>
         entry.AreaSid != null && AreaData.Get(entry.AreaSid) is AreaData area ? area.ID * 3 + entry.Side : int.MaxValue;
 
-    /// Where a strat's checkpoint (JournalRooms.Checkpoint) comes in its chapter side, or
+    /// Where a strat's checkpoint comes in its chapter side, or
     /// int.MaxValue when it isn't one of them.
     public static int CheckpointOrder(JournalEntry entry)
     {
         if (entry.AreaSid == null || AreaData.Get(entry.AreaSid) is not AreaData area || entry.Side >= area.Mode.Length || area.Mode[entry.Side] == null)
             return int.MaxValue;
-        int index = Checkpoints(area, entry.Side).FindIndex(c => string.Equals(c.Name, JournalRooms.Checkpoint(entry), StringComparison.OrdinalIgnoreCase));
+        int index = Checkpoints(area, entry.Side).FindIndex(c => string.Equals(c.Name, entry.Checkpoint, StringComparison.OrdinalIgnoreCase));
         return index >= 0 ? index : int.MaxValue;
     }
 
@@ -222,8 +214,8 @@ public static class StratJournalManager
     /// load takes the game there, closing any menu. False when it can't start (said in a popup).
     public static bool Watch(JournalEntry entry, Section? from = null)
     {
-        if (!File.Exists(entry.Path)) { Say($"{entry.Name}: its file is gone"); return false; }
-        if (!entry.LoadsLevel) { Say($"{entry.Name}: needs a console load line to watch from here"); return false; }
+        if (!File.Exists(entry.Path)) { Say($"{entry.Path}: its file is gone"); return false; }
+        if (!entry.LoadsLevel) { Say($"{entry.Path}: needs a console load line to watch from here"); return false; }
         TasScan scan;
         try { scan = TasScan.Read(entry.Path, File.ReadAllText(entry.Path)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say($"Couldn't read {entry.Path}: {e.Message}"); return false; }
@@ -255,13 +247,13 @@ public static class StratJournalManager
         return true;
     }
 
-    /// Where a loop or a play from the end starts: where the strat proper starts, the author's first
+    /// Where a play from the end starts: where the strat proper starts, the author's first
     /// `***S`, else the first frame Madeline was in control, else the start.
     public static int StartFrame => playbackScan?.SaveStateFrame ?? Math.Max(0, GhostFrames.FirstInControl);
 
     public static bool CanSeek => playbackScan != null && Seeking.CanSeek(playbackScan);
 
-    /// Whether the strat being watched has `#@ Speed` or `#@ Pause` lines (the bar's toggle).
+    /// Whether the strat being watched has `# @Speed` or `# @Pause` lines (the bar's toggle).
     public static bool HasAuthorTiming { get; private set; }
 
     static bool WritePlayback(string strat, TasScan scan, PlaybackPlan plan)
@@ -287,8 +279,8 @@ public static class StratJournalManager
     // plays the playback file from its start (CelesteTAS loads a savestate on the way when it can)
     static void Restart()
     {
-        sawRunning = atEnd = false;
-        startFrames = endFrames = 0;
+        sawRunning = false;
+        startFrames = 0;
         TasBridge.Play(PlaybackPath);
     }
 
@@ -311,38 +303,21 @@ public static class StratJournalManager
         UpdatePause();
         if (Watching == null) return;
         PlaybackControls.Update();
-        // a restart (Restart, a seek, the loop) stops the run before it starts the new one
+        // a restart (Restart, a seek) stops the run before it starts the new one
         if (Watching == null || TasBridge.PlayPending) return;
         // the last frame as a frame advance: CelesteTAS pauses at the draft's end all the same, but
         // only toasts about it (how to stop it pausing) when it was running
         if (TasBridge.Playing && !TasBridge.FastForwarding && TasBridge.TotalFrames > 0 && TasBridge.Played == TasBridge.TotalFrames - 1)
             TasBridge.Advance();
-        bool loop = Settings.Loop;
-        if (TasBridge.Running)
-        {
-            sawRunning = true;
-            int total = TasBridge.TotalFrames;
-            atEnd = total > 0 && TasBridge.Frame >= total - 1;
-            // CelesteTAS pauses at the end of a draft (a file without a *Time line), as strats are
-            if (!(loop && atEnd && TasBridge.Paused)) { endFrames = 0; return; }
-        }
-        else if (!sawRunning && ++startFrames <= StartTimeout) return;
-        else if (!(loop && atEnd))
-        {
-            // stopped, or never started
-            StopWatching(stopTas: false);
-            return;
-        }
-        // at the end with Loop on: again after a moment from where the strat proper starts, with the
-        // author's timing or at the viewer's speed as it was (a strat it can't seek in, from the top)
-        if (++endFrames < LoopDelay) return;
-        if (CanSeek) PlaybackControls.PlayFrom(StartFrame);
-        else Restart();
+        // CelesteTAS pauses at the end of a draft (as the playback copy is), so a run that stops was
+        // stopped, or never started
+        if (TasBridge.Running) sawRunning = true;
+        else if (sawRunning || ++startFrames > StartTimeout) StopWatching(stopTas: false);
     }
 
     // ---- timed pauses ----------------------------------------------------------------
 
-    /// The `#@ Pause` holding playback now, or null.
+    /// The `# @Pause` holding playback now, or null.
     public static Pause? Pausing { get; private set; }
     /// How far through the pause it is, 0 to 1.
     public static float PauseProgress => pauseTotal == 0 ? 0 : Math.Min(1f, (float)pauseElapsed / pauseTotal);
@@ -354,9 +329,10 @@ public static class StratJournalManager
     // once per game update: per TAS frame while it plays, per real frame while it's paused
     static void UpdatePause()
     {
-        // a strat the viewer has taken over (PlaybackControls.ViewerMode) plays without them
+        // only a strat watched from the journal pauses, as only it plays its `# @Speed`s, and not
+        // once the viewer has taken over (PlaybackControls.ViewerMode)
         bool showing = Settings.Annotations && Timeline.HasAnnotationLines && TasBridge.Running && !TasBridge.FastForwarding
-            && !(Watching != null && PlaybackControls.ViewerMode);
+            && Watching != null && !PlaybackControls.ViewerMode;
         // playing forward: running, or the viewer's slower speed (paused between frames)
         bool pacing = Watching != null && PlaybackControls.Pacing;
         int next = TasBridge.Frame + 1;

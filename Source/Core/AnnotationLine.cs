@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Celeste.Mod.StratJournal;
 
-/// One annotation comment split up: `#@ Kind, arg, arg, name=value`. Arguments are split like
+/// One annotation comment split up: `# @Kind, arg, arg, name=value`. Arguments are split like
 /// CelesteTAS command arguments (see TasArgs); an argument that starts with `name=` is an option.
 public sealed class AnnotationLine
 {
@@ -33,7 +33,7 @@ public sealed class AnnotationLine
         int i = 0;
         while (i < body.Length && char.IsLetterOrDigit(body[i])) i++;
         line.Kind = body.Substring(0, i);
-        if (line.Kind.Length == 0) { line.Error = "no kind after #@"; return line; }
+        if (line.Kind.Length == 0) { line.Error = "no kind after # @"; return line; }
 
         var raw = TasArgs.Split(body.Substring(i), out string separator, out string error);
         if (raw == null) { line.Error = $"{line.Kind}: {error}"; return line; }

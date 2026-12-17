@@ -51,10 +51,6 @@
         <PackageMod Files="@(FilesToPackage)" OutputPath="..\StratJournal.zip" />
     </Target>
     
-    <ItemGroup>
-        <!-- the placeholder strat, copied to Saves/StratJournal/journal/examples when the journal is new -->
-    </ItemGroup>
-
     <PropertyGroup>
         <PathMap>$(MSBuildProjectDirectory)=StratJournal/</PathMap>
     </PropertyGroup>

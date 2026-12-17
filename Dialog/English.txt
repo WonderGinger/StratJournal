@@ -2,7 +2,6 @@
 SJ_JOURNAL=                         Strat Journal
 SJ_ANNOTATIONS=                     Show Annotations
 SJ_PAUSED=                          Paused
-SJ_LOOP=                            Loop
 SJ_HERE=                            In This Room
 SJ_WATCH=                           Watch
 SJ_WATCH_FROM=                      Watch From
@@ -16,7 +15,6 @@ SJ_SEARCH_HINT=                     Search rooms, authors, tags, time i.e. after
 SJ_QUICK_MENU_KEY=                  Open Strat Journal
 SJ_THIS_CHECKPOINT=                 In This Checkpoint
 SJ_OPEN_JOURNAL=                    Open Journal
-SJ_STRATS=                          Strats
 SJ_ANY=                             Any
 SJ_PLAYBACK_KEYS=                   Playback (copies of the game's keys at first)
 SJ_PLAY_PAUSE=                      Play / Pause
