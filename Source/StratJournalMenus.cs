@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Microsoft.Xna.Framework;
 using Monocle;
 
 namespace Celeste.Mod.StratJournal;
 
-/// The journal's Mod Options entries (flat: switches, Open Journal, key bindings), the page they
+/// The journal's Mod Options entries (flat: switches, Open Journal, authors' folders, key bindings), the page they
 /// and the quick menu's key open in a level, and each strat's page (Watch, Watch From, details).
 public static class StratJournalMenus
 {
@@ -18,10 +19,6 @@ public static class StratJournalMenus
     {
         options.Add(new TextMenu.OnOff(Dialog.Clean(DialogIds.JournalAnnotationsId), Settings.Annotations)
             .Change(on => { Settings.Annotations = on; StratJournalModule.Instance.SaveSettings(); }));
-        // only for authors: those with working copies
-        if (Settings.Folders.Exists(f => !string.IsNullOrWhiteSpace(f)))
-            options.Add(new TextMenu.OnOff(Dialog.Clean(DialogIds.AuthorModeId), Settings.AuthorMode)
-                .Change(on => { Settings.AuthorMode = on; StratJournalModule.Instance.SaveSettings(); StratJournalManager.Reload(); }));
         // on the main menu, the book; in a level, the strats near the player
         options.Add(Button(Dialog.Clean(DialogIds.OpenJournalId), () =>
         {
@@ -33,9 +30,68 @@ public static class StratJournalMenus
                 level.Add(page);
             });
         }));
+        AddFolderOptions(options);
         // the quick menu's key, in Everest's own binding screens
         options.Add(Button(Dialog.Clean("options_keyconfig"), () => OpenBindings(options, new KeyboardBindings())));
         options.Add(Button(Dialog.Clean("options_btnconfig"), () => OpenBindings(options, new ControllerBindings())));
+    }
+
+    // for strat authors, before the key config: Author Mode once there's a working copy, each working copy (pressing
+    // it removes it), and adding the folder whose path is on the clipboard; saved as they change
+    static void AddFolderOptions(TextMenu options)
+    {
+        TextMenu.OnOff authorMode = null;
+        var folders = new List<TextMenu.Item>();
+        var add = Button(Dialog.Clean(DialogIds.AddFolderId), null);
+        var status = new TextMenuExt.EaseInSubHeaderExt("", false, options);
+
+        void Saved() { StratJournalModule.Instance.SaveSettings(); StratJournalManager.Reload(); }
+        void ShowFolder(string folder)
+        {
+            TextMenu.Button remove = null;
+            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+            remove = Button($"{Dialog.Clean(DialogIds.RemoveFolderId)}: {(name.Length > 0 ? name : folder)}", () =>
+            {
+                Settings.Folders.RemoveAll(f => JournalSources.SameFolder(f, folder));
+                options.Remove(remove);
+                folders.Remove(remove);
+                if (folders.Count == 0 && authorMode != null) { options.Remove(authorMode); authorMode = null; }
+                options.Selection = options.Items.IndexOf(add);
+                Saved();
+            });
+            folders.Add(remove);
+            options.Insert(options.Items.IndexOf(add), remove);
+        }
+        void ShowAuthorMode()
+        {
+            if (authorMode != null || folders.Count == 0) return;
+            authorMode = (TextMenu.OnOff)new TextMenu.OnOff(Dialog.Clean(DialogIds.AuthorModeId), Settings.AuthorMode)
+                .Change(on => { Settings.AuthorMode = on; Saved(); });
+            options.Insert(options.Items.IndexOf(folders[0]), authorMode);
+        }
+
+        add.Pressed(() =>
+        {
+            string folder = JournalSources.PastedFolder(TextInput.GetClipboardText());
+            string problem = folder == null || !Directory.Exists(folder) ? Dialog.Clean(DialogIds.NotAFolderId)
+                : Settings.Folders.Exists(f => !string.IsNullOrWhiteSpace(f) && JournalSources.SameFolder(f, folder)) ? Dialog.Clean(DialogIds.FolderListedId)
+                : null;
+            status.Title = problem ?? "";
+            status.FadeVisible = problem != null;
+            if (problem != null) return;
+            // a first working copy is for seeing: Author Mode on
+            if (folders.Count == 0) Settings.AuthorMode = true;
+            Settings.Folders.Add(folder);
+            ShowFolder(folder);
+            ShowAuthorMode();
+            options.Selection = options.Items.IndexOf(add);
+            Saved();
+        });
+        options.Add(add);
+        add.AddDescription(options, Dialog.Clean(DialogIds.AddFolderHintId));
+        options.Add(status);
+        foreach (string folder in Settings.Folders.Where(f => !string.IsNullOrWhiteSpace(f))) ShowFolder(folder);
+        ShowAuthorMode();
     }
 
     // the journal's binding screens: resetting copies the game's bindings into the playback controls again

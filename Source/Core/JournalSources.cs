@@ -10,6 +10,19 @@ namespace Celeste.Mod.StratJournal;
 /// path, relative to each folder's root (`strats/4a/old-trail/c-09_second-blockless`).
 public static class JournalSources
 {
+    /// A folder's path as copied: trimmed, without the quotes Explorer's Copy as path adds; null
+    /// when there's nothing or more than one line.
+    public static string PastedFolder(string text)
+    {
+        text = text?.Trim() ?? "";
+        if (text.Length >= 2 && text[0] == '"' && text[^1] == '"') text = text[1..^1].Trim();
+        return text.Length == 0 || text.IndexOfAny(new[] { '\r', '\n', '"' }) >= 0 ? null : text;
+    }
+
+    /// Whether two folder paths are the same but for case and a final separator.
+    public static bool SameFolder(string a, string b) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(a.Trim()), Path.TrimEndingDirectorySeparator(b.Trim()), StringComparison.OrdinalIgnoreCase);
+
     /// A file's folder relative to a root, with '/' separators: "" at the top, null outside it.
     public static string StratFolder(string root, string path)
     {

@@ -89,15 +89,11 @@ strats/4a/old-trail/c-09_second-blockless/
 
 ### Working on strats: Author Mode
 
-Your own folders, such as your clone of the strats repository, are **working copies**. List them
-under `Folders` in `Saves/modsettings-StratJournal.celeste`:
+Your own folders, such as your clone of the strats repository, are **working copies**. To add one,
+copy its path (in Explorer: right-click the folder → Copy as path), then choose **Add Folder from
+Clipboard** in Mod Options → Strat Journal. Each one gets a **Remove** entry there.
 
-```
-Folders:
-- C:\path\to\StratJournal-Strats
-```
-
-- **Author Mode** (Mod Options → Strat Journal, shown once you have a folder there) reads them.
+- **Author Mode** (Mod Options → Strat Journal, shown once you have a folder) reads them.
   A strat folder in one replaces the published one at the same path (`strats/4a/old-trail/...`),
   so you see your edit where players will see the strat. The book says "Author Mode" at the top
   and marks those strats "local".

@@ -31,4 +31,9 @@ public static class DialogIds
     public const string AuthorModeId = "SJ_AUTHOR_MODE";
     public const string LocalId = "SJ_LOCAL";
     public const string LocalNoteId = "SJ_LOCAL_NOTE";
+    public const string AddFolderId = "SJ_ADD_FOLDER";
+    public const string AddFolderHintId = "SJ_ADD_FOLDER_HINT";
+    public const string RemoveFolderId = "SJ_REMOVE_FOLDER";
+    public const string NotAFolderId = "SJ_NOT_A_FOLDER";
+    public const string FolderListedId = "SJ_FOLDER_LISTED";
 }

@@ -143,6 +143,19 @@ public class StratJournalTests
     }
 
     [Fact]
+    public void PastedFoldersLoseExplorersQuotesAndOnlyOneLineIsAFolder()
+    {
+        Assert.Equal(@"C:\My Strats", JournalSources.PastedFolder("\"C:\\My Strats\"\r\n"));
+        Assert.Equal(@"C:\strats", JournalSources.PastedFolder("  C:\\strats "));
+        Assert.Null(JournalSources.PastedFolder(""));
+        Assert.Null(JournalSources.PastedFolder(null));
+        Assert.Null(JournalSources.PastedFolder("\"\""));
+        Assert.Null(JournalSources.PastedFolder("C:\\a\nC:\\b"));
+        Assert.True(JournalSources.SameFolder(@"C:\Strats\", @"c:\strats"));
+        Assert.False(JournalSources.SameFolder(@"C:\Strats", @"C:\Strats2"));
+    }
+
+    [Fact]
     public void ZoneLabelsGoAboveUnlessASideIsGiven()
     {
         var t = Timeline("# @Zone, 1, 2, 3, 4, a", "# @Zone, 1, 2, 3, 4, b, side=right", "# @Zone, 1, 2, 3, 4, label=c, side=Below", "# @Zone, 1, 2, 3, 4, d, side=inside", "   10");
