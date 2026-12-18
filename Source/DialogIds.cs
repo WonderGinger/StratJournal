@@ -9,10 +9,7 @@ public static class DialogIds
     public const string JournalWatchId = "SJ_WATCH";
     public const string JournalWatchFromId = "SJ_WATCH_FROM";
     public const string JournalBackId = "SJ_BACK";
-    public const string JournalSearchId = "SJ_SEARCH";
     public const string JournalChapterId = "SJ_CHAPTER";
-    public const string JournalCheckpointId = "SJ_CHECKPOINT";
-    public const string JournalRoomId = "SJ_ROOM";
     public const string JournalCategoryId = "SJ_CATEGORY";
     public const string JournalSearchHintId = "SJ_SEARCH_HINT";
     public const string QuickMenuKeyId = "SJ_QUICK_MENU_KEY";

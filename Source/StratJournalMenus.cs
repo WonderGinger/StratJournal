@@ -6,14 +6,11 @@ using Monocle;
 
 namespace Celeste.Mod.StratJournal;
 
-/// The journal's Mod Options entries (flat: switches, Open Journal, key bindings), the journal page
-/// they and the quick menu's key open, Search, and each strat's page (Watch, Watch From, details).
+/// The journal's Mod Options entries (flat: switches, Open Journal, key bindings), the page they
+/// and the quick menu's key open in a level, and each strat's page (Watch, Watch From, details).
 public static class StratJournalMenus
 {
-    const int RoomsShown = 6, ResultsShown = 60;
-
-    // the search's filters stay set between visits; its text starts empty each time
-    static readonly JournalQuery query = new();
+    const int RoomsShown = 6;
 
     static StratJournalSettings Settings => StratJournalModule.Settings;
 
@@ -25,12 +22,17 @@ public static class StratJournalMenus
         if (Settings.Folders.Exists(f => !string.IsNullOrWhiteSpace(f)))
             options.Add(new TextMenu.OnOff(Dialog.Clean(DialogIds.AuthorModeId), Settings.AuthorMode)
                 .Change(on => { Settings.AuthorMode = on; StratJournalModule.Instance.SaveSettings(); StratJournalManager.Reload(); }));
-        options.Add(Button(Dialog.Clean(DialogIds.OpenJournalId), () => OpenOver(options, back =>
+        // on the main menu, the book; in a level, the strats near the player
+        options.Add(Button(Dialog.Clean(DialogIds.OpenJournalId), () =>
         {
-            var page = JournalPage(options.Scene, close: null, leaving: null);
-            page.OnESC = page.OnCancel = page.OnPause = () => { page.RemoveSelf(); back(); };
-            options.Scene.Add(page);
-        })));
+            if (options.Scene is Overworld overworld) OuiStratJournal.Open(overworld);
+            else if (options.Scene is Level level) OpenOver(options, back =>
+            {
+                var page = JournalPage(level, close: null, leaving: null);
+                page.OnESC = page.OnCancel = page.OnPause = () => { page.RemoveSelf(); back(); };
+                level.Add(page);
+            });
+        }));
         // the quick menu's key, in Everest's own binding screens
         options.Add(Button(Dialog.Clean("options_keyconfig"), () => OpenBindings(options, new KeyboardBindings())));
         options.Add(Button(Dialog.Clean("options_btnconfig"), () => OpenBindings(options, new ControllerBindings())));
@@ -66,45 +68,45 @@ public static class StratJournalMenus
         Engine.Scene.OnEndOfFrame += () => Engine.Scene.Entities.UpdateLists();
     }
 
-    /// The journal: in a level, the strats nearest the player (this room, this checkpoint, the rest
-    /// of the chapter side); elsewhere, every strat by chapter side. Then Search. close
-    /// is what Esc does (set by the caller when null); leaving is called once a strat starts playing.
-    internal static TextMenu JournalPage(Scene scene, Action close, Action leaving)
+    /// Open Journal, which leaves the level for the book, then the strats nearest the player (this
+    /// room, this checkpoint, the rest of the chapter side), with the first of them chosen. close is
+    /// what Esc does (set by the caller when null); leaving is called once a strat starts playing.
+    internal static TextMenu JournalPage(Level level, Action close, Action leaving)
     {
         StratJournalManager.Reload();
         var entries = StratJournalManager.Entries;
         var page = new TextMenu();
         if (close != null) page.OnESC = page.OnCancel = page.OnPause = close;
         page.Add(new TextMenu.Header(Dialog.Clean(DialogIds.JournalId)));
-        if (entries.Count > 0) page.Add(Button(Dialog.Clean(DialogIds.JournalSearchId), () => OpenOver(page, back => OpenSearch(scene, back, leaving))));
+
+        // where the pause menu's Save & Quit is off, so is this
+        var open = Button(Dialog.Clean(DialogIds.OpenJournalId), () =>
+        {
+            page.Focused = false;
+            OuiStratJournal.OpenFrom(level);
+        });
+        open.Disabled = level.SaveQuitDisabled || level.Tracker.GetEntity<Player>()?.StateMachine.State == Player.StReflectionFall;
+        page.Add(open);
 
         void Group(string heading, IEnumerable<JournalEntry> group)
         {
-            if (heading != null) page.Add(new TextMenu.SubHeader(heading, false));
+            page.Add(new TextMenu.SubHeader(heading, false));
             foreach (var entry in group)
-                page.Add(EntryButton(entry, () => OpenOver(page, back => OpenStrat(scene, entry, back, leaving))));
+                page.Add(EntryButton(entry, () => OpenOver(page, back => OpenStrat(level, entry, back, leaving))));
         }
 
-        if (scene is Level level)
-        {
-            var session = level.Session;
-            string checkpoint = StratJournalManager.CheckpointOf(session);
-            var nearby = JournalSearch.Nearby(entries, session.Area.SID, (int)session.Area.Mode, session.Level, checkpoint);
-            string chapter = StratJournalManager.ChapterSide(session);
-            if (nearby.Room.Count > 0) Group($"{Dialog.Clean(DialogIds.JournalHereId)} ({session.Level})", nearby.Room);
-            if (nearby.Checkpoint.Count > 0) Group($"{Dialog.Clean(DialogIds.ThisCheckpointId)} ({checkpoint})", nearby.Checkpoint);
-            if (nearby.Chapter.Count > 0) Group(chapter, nearby.Chapter);
-            if (nearby.Room.Count + nearby.Checkpoint.Count + nearby.Chapter.Count == 0)
-                page.Add(new TextMenu.SubHeader($"No strats for {chapter}", false));
-        }
-        else
-        {
-            foreach (var chapter in entries.GroupBy(e => e.ChapterSide))
-                Group(chapter.Key, chapter);
-            if (entries.Count == 0) page.Add(new TextMenu.SubHeader("No strats yet", false));
-        }
+        var session = level.Session;
+        string checkpoint = StratJournalManager.CheckpointOf(session);
+        var nearby = JournalSearch.Nearby(entries, session.Area.SID, (int)session.Area.Mode, session.Level, checkpoint);
+        string chapter = StratJournalManager.ChapterSide(session);
+        if (nearby.Room.Count > 0) Group($"{Dialog.Clean(DialogIds.JournalHereId)} ({session.Level})", nearby.Room);
+        if (nearby.Checkpoint.Count > 0) Group($"{Dialog.Clean(DialogIds.ThisCheckpointId)} ({checkpoint})", nearby.Checkpoint);
+        if (nearby.Chapter.Count > 0) Group(chapter, nearby.Chapter);
+        if (nearby.Room.Count + nearby.Checkpoint.Count + nearby.Chapter.Count == 0)
+            page.Add(new TextMenu.SubHeader($"No strats for {chapter}. Someone should get on that", false));
 
-        page.Selection = page.Items.FindIndex(i => i.Hoverable && !i.Disabled);
+        int first = page.Items.FindIndex(i => i.Hoverable && !i.Disabled && i != open);
+        page.Selection = first >= 0 ? first : page.Items.FindIndex(i => i.Hoverable && !i.Disabled);
         return page;
     }
 
@@ -122,91 +124,6 @@ public static class StratJournalMenus
         open(() => { page.Visible = true; page.Focused = true; });
         scene.OnEndOfFrame += () => scene.Entities.UpdateLists();
     }
-
-    // ---- search ----------------------------------------------------------------------
-
-    /// Text to type plus a filter per field, with the matching strats below, updated as they change.
-    /// leaving: called once a strat starts playing from here (the quick menu closes then).
-    internal static void OpenSearch(Scene scene, Action back, Action leaving = null)
-    {
-        var entries = StratJournalManager.Entries;
-        query.Text = "";
-        var menu = new TextMenu();
-        menu.OnESC = menu.OnCancel = menu.OnPause = () => { menu.RemoveSelf(); back(); };
-        menu.Add(new TextMenu.Header(Dialog.Clean(DialogIds.JournalSearchId)));
-
-        var text = new TextMenuExt.TextBox { PlaceholderText = Dialog.Clean(DialogIds.JournalSearchHintId) };
-        menu.Add(text);
-
-        var count = new TextMenu.SubHeader("", false);
-        var results = new List<TextMenu.Item>();
-        void Refresh()
-        {
-            foreach (var item in results) menu.Remove(item);
-            results.Clear();
-            var found = JournalSearch.Find(entries, query);
-            count.Title = found.Count switch { 0 => "No strats match", 1 => "1 strat", int n => $"{n} strats" }
-                + (found.Count > ResultsShown ? $", the first {ResultsShown} shown" : "");
-            int at = menu.IndexOf(count) + 1;
-            foreach (var entry in found.Take(ResultsShown))
-            {
-                var item = EntryButton(entry, () => OpenOver(menu, reopen => OpenStrat(scene, entry, reopen, leaving)));
-                menu.Insert(at++, item);
-                results.Add(item);
-            }
-            menu.RecalculateSize();
-        }
-        text.OnTextChange += typed => { query.Text = typed; Refresh(); };
-
-        // the choices are the values the strats have; a kept filter whose value is gone becomes Any
-        var chapters = JournalSearch.Values(entries, e => new[] { e.ChapterSide });
-        var checkpoints = JournalSearch.Values(entries, e => new[] { e.Checkpoint });
-        var categories = JournalSearch.Values(entries, JournalSearch.Categories);
-        query.Chapter = Kept(query.Chapter, chapters);
-        query.Checkpoint = Kept(query.Checkpoint, checkpoints);
-        query.Room = Kept(query.Room, Rooms(entries, query.Chapter));
-        query.Category = Kept(query.Category, categories);
-
-        TextMenu.Option<string> rooms = null;
-        menu.Add(Filter(DialogIds.JournalChapterId, chapters, query.Chapter, v =>
-        {
-            query.Chapter = v;
-            query.Room = null;
-            Fill(rooms, Rooms(entries, v), null);
-            Refresh();
-        }));
-        menu.Add(Filter(DialogIds.JournalCheckpointId, checkpoints, query.Checkpoint, v => { query.Checkpoint = v; Refresh(); }));
-        menu.Add(rooms = Filter(DialogIds.JournalRoomId, Rooms(entries, query.Chapter), query.Room, v => { query.Room = v; Refresh(); }));
-        menu.Add(Filter(DialogIds.JournalCategoryId, categories, query.Category, v => { query.Category = v; Refresh(); }));
-
-        menu.Add(count);
-        menu.Add(Button(Dialog.Clean(DialogIds.JournalBackId), () => { menu.RemoveSelf(); back(); }));
-        Refresh();
-        menu.Selection = menu.IndexOf(text);
-        scene.Add(menu);
-    }
-
-    static TextMenu.Option<string> Filter(string dialogId, List<string> values, string current, Action<string> changed)
-    {
-        var option = new TextMenu.Option<string>(Dialog.Clean(dialogId));
-        Fill(option, values, current);
-        return option.Change(changed);
-    }
-
-    static string Kept(string value, List<string> values) =>
-        value != null && values.Contains(value, StringComparer.OrdinalIgnoreCase) ? value : null;
-
-    static void Fill(TextMenu.Option<string> option, List<string> values, string current)
-    {
-        option.Values.Clear();
-        option.Index = 0;
-        option.Add("Any", null, true);
-        foreach (string value in values) option.Add(value, value, string.Equals(value, current, StringComparison.OrdinalIgnoreCase));
-    }
-
-    // rooms only make sense within a chapter
-    static List<string> Rooms(List<JournalEntry> entries, string chapter) =>
-        chapter == null ? new List<string>() : JournalSearch.Values(entries.Where(e => e.ChapterSide == chapter), e => e.Rooms);
 
     // ---- a strat's page ----------------------------------------------------------------
 

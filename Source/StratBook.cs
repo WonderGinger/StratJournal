@@ -93,11 +93,61 @@ public class OuiStratJournal : Oui
         buttons.Insert(at, new MainMenuSmallButton(DialogIds.JournalId, "menu/journal", menu, Vector2.Zero, Vector2.Zero, () =>
         {
             Audio.Play(SFX.ui_main_button_select);
-            Audio.Play(SFX.ui_world_journal_select);
-            // a hot reload brings a new type the overworld hasn't registered
-            if (menu.Overworld.GetUI<OuiStratJournal>() == null) menu.Overworld.RegisterOui(typeof(OuiStratJournal));
-            menu.Overworld.Goto<OuiStratJournal>();
+            Open(menu.Overworld);
         }));
+    }
+
+    /// Opens the book from wherever the overworld is (the main menu, Mod Options).
+    public static void Open(Overworld overworld)
+    {
+        Audio.Play(SFX.ui_world_journal_select);
+        // a hot reload brings a new type the overworld hasn't registered
+        if (overworld.GetUI<OuiStratJournal>() == null) overworld.RegisterOui(typeof(OuiStratJournal));
+        overworld.Goto<OuiStratJournal>();
+    }
+
+    // ---- from a level ----------------------------------------------------------------------
+
+    // set when a level is left for the book, until the overworld after it starts
+    static bool openOnMainMenu;
+
+    /// Leaves the level as the pause menu's Save & Quit does (the session is saved, and it counts a
+    /// death as that does), and opens the book on the overworld after it.
+    public static void OpenFrom(Level level)
+    {
+        openOnMainMenu = true;
+        // as Save & Quit does, so a slowed moment (a cutscene's) doesn't carry over to the overworld
+#pragma warning disable CS0618
+        Engine.TimeRate = 1f;
+#pragma warning restore CS0618
+        Audio.SetMusic(null);
+        Audio.BusStopAll("bus:/gameplay_sfx", immediate: true);
+        var session = level.Session;
+        session.InArea = true;
+        session.Deaths++;
+        session.DeathsInCurrentLevel++;
+        SaveData.Instance.AddDeath(session.Area);
+        level.DoScreenWipe(false, () => Engine.Scene = new LevelExit(LevelExit.Mode.SaveAndQuit, session, level.HiresSnow), hiresSnow: true);
+        foreach (LevelEndingHook hook in level.Tracker.GetComponents<LevelEndingHook>())
+            hook.OnEnd?.Invoke();
+    }
+
+    // a Save & Quit starts the overworld on the main menu; after OpenFrom, the book opens from there
+    // once it's ready, as its button would, so leaving the book goes back to the main menu
+    public override bool IsStart(Overworld overworld, Overworld.StartMode start)
+    {
+        if (openOnMainMenu && start == Overworld.StartMode.MainMenu)
+        {
+            openOnMainMenu = false;
+            Add(new Coroutine(OpenOnMainMenu(overworld)));
+        }
+        return false;
+    }
+
+    static IEnumerator OpenOnMainMenu(Overworld overworld)
+    {
+        while (overworld.Current is OuiMainMenu { Focused: false }) yield return null;
+        if (overworld.Current is OuiMainMenu) Open(overworld);
     }
 
     // ---- entering and leaving --------------------------------------------------------------
@@ -518,7 +568,8 @@ public class OuiStratJournal : Oui
         if (typing) typed.Enqueue(c);
     }
 
-    // as Everest's text box: a key that typed something isn't also a menu button
+    // as Everest's text box: a key that typed something isn't also a menu button, even when the
+    // character is refused (no room, not in the font); Enter types a control character, so it's Confirm
     void UpdateTyping()
     {
         bool consumed = false;
@@ -530,11 +581,15 @@ public class OuiStratJournal : Oui
                 if (text.Length > 0) { text = text.Substring(0, text.Length - 1); Audio.Play(SFX.ui_main_rename_entry_backspace); Search(); }
                 consumed = true;
             }
-            else if (!char.IsControl(c) && ActiveFont.FontSize.Characters.ContainsKey(c) && ActiveFont.Measure(text + c).X * 0.6f < PaneWidth - 60f)
+            else if (!char.IsControl(c))
             {
-                text += c;
-                Audio.Play(SFX.ui_main_rename_entry_char);
-                Search();
+                if (ActiveFont.FontSize.Characters.ContainsKey(c) && ActiveFont.Measure(text + c).X * 0.6f < PaneWidth - 60f)
+                {
+                    text += c;
+                    Audio.Play(SFX.ui_main_rename_entry_char);
+                    Search();
+                }
+                else Audio.Play(SFX.ui_main_button_invalid);
                 consumed = true;
             }
         }
