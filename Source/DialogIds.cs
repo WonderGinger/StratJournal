@@ -36,4 +36,5 @@ public static class DialogIds
     public const string RemoveFolderId = "SJ_REMOVE_FOLDER";
     public const string NotAFolderId = "SJ_NOT_A_FOLDER";
     public const string FolderListedId = "SJ_FOLDER_LISTED";
+    public const string TasUnsupportedId = "SJ_TAS_UNSUPPORTED";
 }

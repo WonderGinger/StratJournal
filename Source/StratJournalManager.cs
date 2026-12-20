@@ -214,6 +214,7 @@ public static class StratJournalManager
     /// load takes the game there, closing any menu. False when it can't start (said in a popup).
     public static bool Watch(JournalEntry entry, Section? from = null)
     {
+        if (!TasBridge.Works) return false;
         if (!File.Exists(entry.Path)) { Say($"{entry.Path}: its file is gone"); return false; }
         if (!entry.LoadsLevel) { Say($"{entry.Path}: needs a console load line to watch from here"); return false; }
         TasScan scan;

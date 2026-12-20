@@ -33,3 +33,4 @@ SJ_ADD_FOLDER_HINT=                 For strat authors: adds folder's path from y
 SJ_REMOVE_FOLDER=                   Remove
 SJ_NOT_A_FOLDER=                    Couldn't parse a valid path from clipboard
 SJ_FOLDER_LISTED=                   Folder already added
+SJ_TAS_UNSUPPORTED=                 Current CelesteTAS version unsupported

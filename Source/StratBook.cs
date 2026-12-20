@@ -306,6 +306,8 @@ public class OuiStratJournal : Oui
         if (e.Local) lines.Add(Dialog.Clean(DialogIds.LocalNoteId));
         foreach (string about in About(e))
             lines.AddRange(ActiveFont.FontSize.AutoNewline(about, (int)(PaneWidth / 0.5f)).Split('\n'));
+        // a CelesteTAS this version can't play with: the reason in place of Watch
+        if (!TasBridge.Works) { lines.AddRange(ActiveFont.FontSize.AutoNewline(Dialog.Clean(DialogIds.TasUnsupportedId), (int)(PaneWidth / 0.5f)).Split('\n')); return; }
         choices.Add((Dialog.Clean(DialogIds.JournalWatchId), null));
         foreach (var section in e.Sections) choices.Add(($"{Dialog.Clean(DialogIds.JournalWatchFromId)} {section.Name}", section));
     }

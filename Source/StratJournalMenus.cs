@@ -191,9 +191,14 @@ public static class StratJournalMenus
         menu.Add(new TextMenu.Header(JournalRooms.Label(entry)));
         foreach (string line in Details(entry)) menu.Add(new TextMenu.SubHeader(line, false));
 
-        menu.Add(Button(Dialog.Clean(DialogIds.JournalWatchId), () => { if (StratJournalManager.Watch(entry)) leaving?.Invoke(); }));
-        foreach (var section in entry.Sections)
-            menu.Add(Button($"{Dialog.Clean(DialogIds.JournalWatchFromId)} {section.Name}", () => { if (StratJournalManager.Watch(entry, section)) leaving?.Invoke(); }));
+        // a CelesteTAS this version can't play with: the reason in place of Watch
+        if (!TasBridge.Works) menu.Add(new TextMenu.SubHeader(Dialog.Clean(DialogIds.TasUnsupportedId), false));
+        else
+        {
+            menu.Add(Button(Dialog.Clean(DialogIds.JournalWatchId), () => { if (StratJournalManager.Watch(entry)) leaving?.Invoke(); }));
+            foreach (var section in entry.Sections)
+                menu.Add(Button($"{Dialog.Clean(DialogIds.JournalWatchFromId)} {section.Name}", () => { if (StratJournalManager.Watch(entry, section)) leaving?.Invoke(); }));
+        }
 
         menu.Add(Button(Dialog.Clean(DialogIds.JournalBackId), () => { menu.RemoveSelf(); back(); }));
         menu.Selection = menu.Items.FindIndex(i => i.Hoverable && !i.Disabled);
