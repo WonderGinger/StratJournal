@@ -37,4 +37,13 @@ public static class DialogIds
     public const string NotAFolderId = "SJ_NOT_A_FOLDER";
     public const string FolderListedId = "SJ_FOLDER_LISTED";
     public const string TasUnsupportedId = "SJ_TAS_UNSUPPORTED";
+    public const string FetchId = "SJ_FETCH";
+    public const string FetchingId = "SJ_FETCHING";
+    public const string LastFetchId = "SJ_LAST_FETCH";
+    public const string NeverFetchedId = "SJ_NEVER_FETCHED";
+    public const string FetchedId = "SJ_FETCHED";
+    public const string FetchUpToDateId = "SJ_FETCH_UP_TO_DATE";
+    public const string FetchNeedsUpdateId = "SJ_FETCH_NEEDS_UPDATE";
+    public const string FetchNoneId = "SJ_FETCH_NONE";
+    public const string FetchFailedId = "SJ_FETCH_FAILED";
 }

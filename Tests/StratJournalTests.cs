@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using Celeste.Mod.StratJournal;
@@ -1000,6 +1001,95 @@ public class StratJournalTests
         finally
         {
             Directory.Delete(folder, true);
+        }
+    }
+
+    // a release zip with these files, built in memory
+    static MemoryStream Release(params (string Path, string Text)[] files)
+    {
+        var zip = new MemoryStream();
+        using (var archive = new ZipArchive(zip, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var (name, text) in files)
+                using (var writer = new StreamWriter(archive.CreateEntry(name).Open()))
+                    writer.Write(text);
+        zip.Position = 0;
+        return zip;
+    }
+
+    [Fact]
+    public void FetchReadsOnlyARepositorysLatestRelease()
+    {
+        Assert.Equal("https://github.com/someone/Strats/releases/latest/download/strats.zip", JournalFetch.ReleaseUrl(" someone/Strats "));
+        Assert.Null(JournalFetch.ReleaseUrl("someone"));
+        Assert.Null(JournalFetch.ReleaseUrl("a/b/c"));
+        Assert.Null(JournalFetch.ReleaseUrl("someone/../x"));
+        Assert.Null(JournalFetch.ReleaseUrl("https://example.com/x"));
+        Assert.Null(JournalFetch.ReleaseUrl(null));
+    }
+
+    [Fact]
+    public void ReleasesUnpackInsideTheirFolderWithAManifest()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "wm-journal-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string into = Path.Combine(root, "fetched.new");
+            Assert.Null(JournalFetch.Unpack(Release(("manifest.json", "{\"minVersion\": \"0.2.0\"}"), ("strats/4a/a/a.tas", "   5")), into));
+            Assert.True(File.Exists(Path.Combine(into, "strats", "4a", "a", "a.tas")));
+            Assert.Equal(new Version(0, 2, 0), JournalFetch.MinVersion(into, out string problem));
+            Assert.Null(problem);
+
+            Assert.Contains("outside its folder", JournalFetch.Unpack(Release(("../escape.tas", "x")), into));
+            Assert.False(File.Exists(Path.Combine(root, "escape.tas")));
+
+            JournalFetch.Unpack(Release(("strats/a.tas", "x")), into);
+            Assert.Null(JournalFetch.MinVersion(into, out problem));
+            Assert.Contains("no manifest.json", problem);
+            JournalFetch.Unpack(Release(("manifest.json", "{\"minVersion\": 2}")), into);
+            JournalFetch.MinVersion(into, out problem);
+            Assert.Contains("no minVersion", problem);
+            JournalFetch.Unpack(Release(("manifest.json", "not json")), into);
+            JournalFetch.MinVersion(into, out problem);
+            Assert.Contains("isn't JSON", problem);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void AReleaseIsComparedByStratThenSwappedInWhole()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "wm-journal-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string published = Path.Combine(root, "fetched"), release = JournalFetch.ReleasePath(published);
+            Assert.True(JournalFetch.Empty(published));
+            JournalFetch.Unpack(Release(("manifest.json", "{}"), ("strats/notes.txt", "x")), published);
+            Assert.True(JournalFetch.Empty(published));
+            JournalFetch.Unpack(Release(("strats/kept/kept.tas", "   5"), ("strats/changed/changed.tas", "   5"), ("strats/csv/csv.tas", "   5"),
+                ("strats/csv/experiment.csv", "a"), ("strats/gone/gone.tas", "   5")), published);
+            JournalFetch.Unpack(Release(("manifest.json", "{}"), ("strats/kept/kept.tas", "   5"), ("strats/changed/changed.tas", "   6"), ("strats/csv/csv.tas", "   5"),
+                ("strats/csv/experiment.csv", "b"), ("strats/new/new.tas", "   5")), release);
+            Assert.Equal(new JournalFetch.Changes(Added: 1, Updated: 2, Removed: 1), JournalFetch.Compare(published, release));
+            Assert.Equal(new JournalFetch.Changes(1, 0, 0), JournalFetch.Compare(Path.Combine(root, "nothing"), Path.Combine(published, "strats", "kept")));
+
+            Assert.False(JournalFetch.Empty(published));
+            JournalFetch.Swap(release, published);
+            Assert.False(Directory.Exists(release));
+            Assert.True(File.Exists(Path.Combine(published, "strats", "new", "new.tas")));
+            Assert.False(Directory.Exists(Path.Combine(published, "strats", "gone")));
+            Assert.False(Directory.Exists(published + ".old"));
+
+            // a swap cut short: the old folder comes back
+            Directory.Move(published, published + ".old");
+            JournalFetch.Recover(published);
+            Assert.True(File.Exists(Path.Combine(published, "strats", "new", "new.tas")));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }
 }

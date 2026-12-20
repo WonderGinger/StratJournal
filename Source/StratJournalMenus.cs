@@ -30,10 +30,36 @@ public static class StratJournalMenus
                 level.Add(page);
             });
         }));
+        AddFetch(options);
         AddFolderOptions(options);
         // the quick menu's key, in Everest's own binding screens
         options.Add(Button(Dialog.Clean("options_keyconfig"), () => OpenBindings(options, new KeyboardBindings())));
         options.Add(Button(Dialog.Clean("options_btnconfig"), () => OpenBindings(options, new ControllerBindings())));
+    }
+
+    // Fetch Strats, the day of the last fetch (or "Never fetched") under it while it's chosen (as Everest's item
+    // descriptions, but its text changes after a fetch), and what a fetch did (or is doing)
+    static void AddFetch(TextMenu options)
+    {
+        var fetch = Button(Dialog.Clean(DialogIds.FetchId), null);
+        var last = new TextMenuExt.EaseInSubHeaderExt(StratFetch.LastFetch(), false, options) { TextColor = Color.Gray, HeightExtra = 0f };
+        // a fetch already running or done (the one at launch, or the button's before)
+        string shown = StratFetch.Busy ? Dialog.Clean(DialogIds.FetchingId) : StratFetch.Said;
+        var status = new TextMenuExt.EaseInSubHeaderExt(shown ?? "", shown != null, options) { HeightExtra = 0f };
+        fetch.Pressed(() =>
+        {
+            if (StratFetch.Busy) return;
+            (status.Title, status.FadeVisible) = (Dialog.Clean(DialogIds.FetchingId), true);
+            StratFetch.Start(said =>
+            {
+                (status.Title, last.Title) = (said, StratFetch.LastFetch());
+            });
+        });
+        fetch.OnEnter += () => last.FadeVisible = true;
+        fetch.OnLeave += () => last.FadeVisible = false;
+        options.Add(fetch);
+        options.Add(last);
+        options.Add(status);
     }
 
     // for strat authors, before the key config: Author Mode once there's a working copy, each working copy (pressing
@@ -43,7 +69,7 @@ public static class StratJournalMenus
         TextMenu.OnOff authorMode = null;
         var folders = new List<TextMenu.Item>();
         var add = Button(Dialog.Clean(DialogIds.AddFolderId), null);
-        var status = new TextMenuExt.EaseInSubHeaderExt("", false, options);
+        var status = new TextMenuExt.EaseInSubHeaderExt("", false, options) { HeightExtra = 0f };
 
         void Saved() { StratJournalModule.Instance.SaveSettings(); StratJournalManager.Reload(); }
         void ShowFolder(string folder)

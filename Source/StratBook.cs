@@ -50,6 +50,8 @@ public class OuiStratJournal : Oui
     readonly JournalQuery query = new();
     readonly List<Filter> filters = new();
     List<JournalEntry> all = new();
+    // opened while a fetch ran: the list is read again once it's done
+    bool fetchWaited;
     readonly List<Row> rows = new();
     Zone zone = Zone.List;
     int filter, row = -1, scroll;
@@ -156,6 +158,7 @@ public class OuiStratJournal : Oui
     {
         StratJournalManager.Reload();
         all = StratJournalManager.Entries;
+        fetchWaited = StratFetch.Busy;
         authorMode = StratJournalManager.AuthorMode ? Dialog.Clean(DialogIds.AuthorModeId) : null;
         BuildFilters();
         Refresh();
@@ -376,6 +379,13 @@ public class OuiStratJournal : Oui
     {
         base.Update();
         TakePreview();
+        if (fetchWaited && !StratFetch.Busy)
+        {
+            fetchWaited = false;
+            all = StratJournalManager.Entries;
+            BuildFilters();
+            Refresh();
+        }
         if (!Focused) return;
         UpdateMouse();
         if (typing) UpdateTyping();
@@ -655,7 +665,8 @@ public class OuiStratJournal : Oui
 
         if (rows.Count == 0)
         {
-            string empty = all.Count == 0 ? "No strats yet" : "No strats match";
+            string empty = all.Count > 0 ? "No strat results"
+                : StratFetch.Busy ? Dialog.Clean(DialogIds.FetchingId) : "No strats: fetch using the Mod Options menu";
             ActiveFont.Draw(empty, page + new Vector2(LeftX + 20f, ListY + RowHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * 0.55f, Faint);
             return;
         }

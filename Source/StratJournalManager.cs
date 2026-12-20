@@ -58,8 +58,11 @@ public static class StratJournalManager
 
     public static void Load()
     {
+        JournalFetch.Recover(FetchedPath);
         On.Monocle.Engine.Update += OnEngineUpdate;
         Everest.Events.LevelLoader.OnLoadingThread += AnnotationLayers.AddTo;
+        // once the chapters are loaded: listing the strats looks theirs up
+        Everest.Events.GameLoader.OnLoadThread += StratFetch.StartIfEmpty;
     }
 
     public static void Initialize()
@@ -72,6 +75,7 @@ public static class StratJournalManager
         StopWatching();
         On.Monocle.Engine.Update -= OnEngineUpdate;
         Everest.Events.LevelLoader.OnLoadingThread -= AnnotationLayers.AddTo;
+        Everest.Events.GameLoader.OnLoadThread -= StratFetch.StartIfEmpty;
     }
 
     static void Say(string message) => StratJournalModule.PopupMessage(message);
@@ -100,10 +104,14 @@ public static class StratJournalManager
         var entries = JournalCache.Refresh(folders, cached, out bool changed, out var problems);
         foreach (string problem in problems) Logger.Warn(Tag, $"Couldn't read {problem}");
 
-        foreach (var entry in entries.Where(e => e.Resolved != ResolveVersion))
+        foreach (var entry in entries)
         {
-            // a file read anew: work it out, and say once what's wrong with it
+            // a file read anew: work it out, and say once what's wrong with it. A chapter that
+            // wasn't found is looked up every time, as its map may be installed since
+            bool known = entry.Resolved == ResolveVersion;
+            if (known && (entry.Chapter != null || !entry.LoadsLevel)) continue;
             Resolve(entry);
+            if (known && entry.Chapter == null) continue;
             changed = true;
             if (entry.ReadError != null) Logger.Warn(Tag, $"{entry.Path}: {entry.ReadError}");
             // a draft's mistakes are said when it plays

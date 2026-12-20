@@ -13,6 +13,15 @@ public class StratJournalSettings : EverestModuleSettings
     [SettingIgnore]
     public List<string> Folders { get; set; } = new();
 
+    /// The GitHub repository (owner/name) whose latest release Fetch Strats downloads; edited in
+    /// the settings file, to try a fork's release.
+    [SettingIgnore]
+    public string Source { get; set; } = "WonderGinger/StratJournal-Strats";
+
+    /// When a fetch last put a release in place; shown on the Fetch Strats button.
+    [SettingIgnore]
+    public DateTime? LastFetch { get; set; }
+
     /// Whether the working copies are read, standing in for published strats at the same paths;
     /// off shows what a player sees. Set in Mod Options, which shows it only with Folders.
     [SettingIgnore]

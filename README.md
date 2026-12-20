@@ -64,9 +64,20 @@ console load 1 19 144
 
 ## Where strats go
 
-Strats are published in their own repository, **StratJournal-Strats** (not online yet). Players
-fetch them into `Saves/StratJournal/fetched/` in their Celeste folder; only fetching writes there.
-Until fetching exists, that repository's `fetch-local.ps1` stands in for it.
+Strats are published in their own repository, **StratJournal-Strats**. **Fetch Strats** (Mod
+Options → Strat Journal) downloads its latest release into `Saves/StratJournal/fetched/` in your
+Celeste folder; only fetching writes there.
+
+- It runs by itself once at launch while you have no strats (the folder is missing or holds no
+  `.tas`); otherwise it only goes online when you press it. Either way, only to that repository's
+  GitHub releases, over HTTPS.
+- The new strats are unpacked beside the ones you have and swapped in only once they're complete,
+  so a failed fetch changes nothing. It then says how many strats are new, updated or removed,
+  and the button shows the day of the last fetch (or "Never fetched") while it's chosen.
+- A release can need a newer Strat Journal (its `manifest.json` says which). Then nothing is
+  fetched, and the strats you have stay until you update the mod.
+- `Source` in `Saves/modsettings-StratJournal.celeste` names the repository (`owner/name`), to try
+  a fork's release.
 
 Each strat has its own folder. The repository's README has the layout:
 
