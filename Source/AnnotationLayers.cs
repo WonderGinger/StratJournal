@@ -100,16 +100,41 @@ public static class AnnotationLayers
             }
             if (StratJournalManager.Pausing is Pause pause) top = PauseBar(pause, StratJournalManager.PauseProgress, top);
             if (!Active(active)) return;
-            float line = ActiveFont.LineHeight * CaptionScale, label = ActiveFont.LineHeight * LabelScale;
-            float bottom = 1080 - 60, center = 540, head = 0;
+            // where the next caption of each place goes, from Madeline's side for the last four; NaN
+            // before the first of a place whose first caption is centered on it
+            float bottom = 1080 - 60, center = float.NaN;
+            float above = 0, below = 0, left = float.NaN, right = float.NaN;
             foreach (var a in active)
             {
+                var moved = new Vector2(a.X, a.Y) * HudScale;
+                float caption = ActiveFont.HeightOf(a.Text) * CaptionScale, label = ActiveFont.HeightOf(a.Text) * LabelScale;
                 switch (a.Kind)
                 {
                     case TextKind when a.Place == AnnotationPlace.Player:
                         if (level.Tracker.GetEntity<Player>() is not Player player) break;
-                        Text(a.Text, WorldToHud(level, player.Position + new Vector2(0, -16)) - new Vector2(0, head), new Vector2(0.5f, 1f), LabelScale, Color.White);
-                        head += label;
+                        // beside her hitbox; more on the same side go further up above her, else down
+                        var feet = player.Position + new Vector2(a.X, a.Y);
+                        switch (a.Side)
+                        {
+                            case LabelSide.Below:
+                                Text(a.Text, WorldToHud(level, feet + new Vector2(0, PlayerGap)) + new Vector2(0, below), new Vector2(0.5f, 0f), LabelScale, Color.White);
+                                below += label;
+                                break;
+                            case LabelSide.Left:
+                                if (float.IsNaN(left)) left = -label / 2;
+                                Text(a.Text, WorldToHud(level, feet + new Vector2(-HitboxHalfWidth - PlayerGap, -HitboxHeight / 2)) + new Vector2(0, left), new Vector2(1f, 0f), LabelScale, Color.White);
+                                left += label;
+                                break;
+                            case LabelSide.Right:
+                                if (float.IsNaN(right)) right = -label / 2;
+                                Text(a.Text, WorldToHud(level, feet + new Vector2(HitboxHalfWidth + PlayerGap, -HitboxHeight / 2)) + new Vector2(0, right), new Vector2(0f, 0f), LabelScale, Color.White);
+                                right += label;
+                                break;
+                            default:
+                                Text(a.Text, WorldToHud(level, feet + new Vector2(0, -HitboxHeight - PlayerGap)) - new Vector2(0, above), new Vector2(0.5f, 1f), LabelScale, Color.White);
+                                above += label;
+                                break;
+                        }
                         break;
                     case FrameCheckerKind:
                         if (a.Text.Length == 0 || a.Window != null && BesideBoxes(level, a.Window, a.Text, a.Side)) break;
@@ -117,16 +142,17 @@ public static class AnnotationLayers
                         bottom -= label;
                         break;
                     case TextKind when a.Place == AnnotationPlace.Bottom:
-                        Text(a.Text, new Vector2(960, bottom), new Vector2(0.5f, 1f), CaptionScale, Color.White);
-                        bottom -= line;
+                        Text(a.Text, new Vector2(960, bottom) + moved, new Vector2(0.5f, 1f), CaptionScale, Color.White);
+                        bottom -= caption;
                         break;
                     case TextKind when a.Place == AnnotationPlace.Center:
-                        Text(a.Text, new Vector2(960, center), new Vector2(0.5f, 0.5f), CaptionScale, Color.White);
-                        center += line;
+                        if (float.IsNaN(center)) center = 540 - caption / 2;
+                        Text(a.Text, new Vector2(960, center) + moved, new Vector2(0.5f, 0f), CaptionScale, Color.White);
+                        center += caption;
                         break;
                     case TextKind:
-                        Text(a.Text, new Vector2(960, top), new Vector2(0.5f, 0f), CaptionScale, Color.White);
-                        top += line;
+                        Text(a.Text, new Vector2(960, top) + moved, new Vector2(0.5f, 0f), CaptionScale, Color.White);
+                        top += caption;
                         break;
                     case MarkerKind when a.Text.Length > 0:
                         // past the stem's end, against it
@@ -156,7 +182,9 @@ public static class AnnotationLayers
     }
 
     // Madeline's hitbox around her position (bottom center), as Frame Checker draws it
-    const float HitboxHalfWidth = 4, HitboxHeight = 11, BoxGap = 8, ZoneGap = 4;
+    const float HitboxHalfWidth = 4, HitboxHeight = 11, BoxGap = 8, ZoneGap = 4, PlayerGap = 5;
+    // HUD pixels per game pixel
+    const float HudScale = 6;
 
     /// A check's text on one side of where its range's values end the line: the hitboxes Frame
     /// Checker's overlay draws there. False when no value has an end to draw beside.
@@ -200,7 +228,7 @@ public static class AnnotationLayers
         if (pause.Text.Length > 0)
         {
             Text(pause.Text, new Vector2(960, y), new Vector2(0.5f, 0f), CaptionScale, Color.White);
-            y += ActiveFont.LineHeight * CaptionScale;
+            y += ActiveFont.HeightOf(pause.Text) * CaptionScale;
         }
         return y + 8;
     }

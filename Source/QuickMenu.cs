@@ -1,6 +1,4 @@
 using System.Linq;
-using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input;
 using Monocle;
 
 namespace Celeste.Mod.StratJournal;
@@ -14,17 +12,13 @@ public static class QuickMenu
 
     static TextMenu menu;
     static Level paused;
-    static bool keyWasDown;
     static int waiting = -1;
 
-    /// Once per game update, from the manager's Engine.Update hook. The key is read from the
-    /// keyboard and pad themselves: during a TAS the game's input holds the TAS's inputs.
+    /// Once per game update, from the manager's Engine.Update hook. Everything bound to
+    /// it has to be held together, as with CelesteTAS's and SpeedrunTool's hotkeys.
     public static void Update()
     {
-        bool down = KeyDown();
-        bool pressed = down && !keyWasDown;
-        keyWasDown = down;
-
+        bool pressed = RealInput.ComboPressed(StratJournalModule.Settings.QuickMenu);
         if (menu != null && Engine.Scene != paused) Forget();
         if (pressed)
         {
@@ -40,20 +34,6 @@ public static class QuickMenu
         if (waiting < 0) return;
         if (Engine.Scene is not Level now || ++waiting > StopWait) waiting = -1;
         else if (!TasBridge.Running && now.CanPause) { waiting = -1; Open(now); }
-    }
-
-    static bool KeyDown()
-    {
-        if (StratJournalModule.Settings.QuickMenu is not ButtonBinding binding || Engine.Commands.Open) return false;
-        var keyboard = Keyboard.GetState();
-        if (!RealInput.OtherModifierDown(keyboard, binding))
-            foreach (var key in binding.Keys)
-                if (keyboard.IsKeyDown(key)) return true;
-        if (binding.Buttons.Count == 0) return false;
-        var pad = GamePad.GetState((PlayerIndex)Input.Gamepad);
-        foreach (var button in binding.Buttons)
-            if (pad.IsButtonDown(button)) return true;
-        return false;
     }
 
     static void Open(Level level)

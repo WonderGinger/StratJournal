@@ -13,6 +13,7 @@ public static class DialogIds
     public const string JournalCategoryId = "SJ_CATEGORY";
     public const string JournalSearchHintId = "SJ_SEARCH_HINT";
     public const string QuickMenuKeyId = "SJ_QUICK_MENU_KEY";
+    public const string ComboId = "SJ_COMBO";
     public const string ThisCheckpointId = "SJ_THIS_CHECKPOINT";
     public const string OpenJournalId = "SJ_OPEN_JOURNAL";
     public const string AnyId = "SJ_ANY";

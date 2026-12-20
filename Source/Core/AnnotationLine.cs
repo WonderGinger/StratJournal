@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace Celeste.Mod.StratJournal;
@@ -48,6 +49,12 @@ public sealed class AnnotationLine
         }
         return line;
     }
+
+    /// The arguments from `skip` on as text to show, its typed `\n`s as line breaks.
+    public string Shown(int skip = 0) => Shown(string.Join(Separator, Args.Skip(skip)));
+
+    /// Text to show, its typed `\n`s as line breaks.
+    public static string Shown(string text) => text.Replace("\\n", "\n");
 
     static string Body(string comment)
     {

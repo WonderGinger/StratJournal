@@ -5,7 +5,8 @@ namespace Celeste.Mod.StratJournal;
 /// Where a caption sits: at the top, bottom or middle of the screen, or above Madeline.
 public enum AnnotationPlace { Top, Bottom, Center, Player }
 
-/// Which side of what it labels a label is on: a marker's spot, a zone, or a check's boxes (`side=`).
+/// Which side of what it labels a label is on: a marker's spot, a zone, a check's boxes, or Madeline
+/// for a caption at her (`side=`).
 public enum LabelSide { Above, Below, Left, Right }
 
 public static class LabelSides
@@ -54,7 +55,7 @@ public sealed class Annotation
     public string Text { get; set; } = "";
     public AnnotationPlace Place { get; set; }
     public LabelSide Side { get; set; }
-    /// World position, and a zone's size.
+    /// World position, and a zone's size; for a caption, how far it's moved (game pixels).
     public float X { get; set; }
     public float Y { get; set; }
     public float Width { get; set; }

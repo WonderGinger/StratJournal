@@ -107,7 +107,7 @@ public sealed class AnnotationTimeline
                 // the Frame Checker group above the same line as this, with the check's words
                 lineErrors.Clear();
                 var side = line.Options.TryGetValue("side", out string sideText) ? LabelSides.Parse(sideText, lineErrors) : LabelSide.Above;
-                if (string.Join(line.Separator, line.Args).Trim().Length == 0)
+                if (line.Shown().Trim().Length == 0)
                     errors.Add(new AnnotationError(c.File, c.Line, "Check needs the text to show"));
                 else if (line.Options.Keys.FirstOrDefault(k => !k.Equals("side", StringComparison.OrdinalIgnoreCase)
                         && !AnnotationKinds.Timing.Contains(k, StringComparer.OrdinalIgnoreCase)) is string other)
@@ -129,7 +129,7 @@ public sealed class AnnotationTimeline
                     : pauses.Any(p => p.Frame == c.Frame) ? "a second pause before the same frame"
                     : null;
                 if (pauseError != null) errors.Add(new AnnotationError(c.File, c.Line, pauseError));
-                else pauses.Add(new Pause(c.Frame, seconds, string.Join(line.Separator, line.Args.Skip(1)).Trim(), c.File, c.Line));
+                else pauses.Add(new Pause(c.Frame, seconds, line.Shown(1).Trim(), c.File, c.Line));
                 continue;
             }
             if (line.Error == null && line.Kind.Equals("Speed", StringComparison.OrdinalIgnoreCase))
@@ -183,7 +183,7 @@ public sealed class AnnotationTimeline
                 Kind = FrameCheckerKind.Instance, File = first.File, Line = first.Line, Anchor = first.Frame,
                 Duration = Duration.For(frames), Place = AnnotationPlace.Bottom, Side = check.Side, Window = window,
                 CheckedFrames = FrameCheckerLines.Frames(target),
-                Text = string.Join(check.Line.Separator, check.Line.Args),
+                Text = check.Line.Shown(),
             };
             lineErrors.Clear();
             AnnotationKinds.ReadTiming(check.Line, a, lineErrors);

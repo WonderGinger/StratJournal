@@ -26,27 +26,33 @@ public abstract class AnnotationKind
     /// A label given after the numbers, or as label=.
     protected static string Label(AnnotationLine line, int after, List<string> errors)
     {
-        string positional = line.Args.Count > after ? string.Join(line.Separator, line.Args.Skip(after)) : null;
+        string positional = line.Args.Count > after ? line.Shown(after) : null;
         bool named = line.Options.TryGetValue("label", out string option);
         if (positional != null && named) errors.Add("give the label once, after the numbers or as label=");
-        return positional ?? option ?? "";
+        return positional ?? AnnotationLine.Shown(option ?? "");
     }
 }
 
-/// `# @Text, words, at=top|bottom|center|player`: a caption.
+/// `# @Text, words, at=top|bottom|center|player, side=above|below|left|right, x=, y=`: a caption,
+/// moved by x and y (game pixels), and on that side of Madeline with at=player (above by default).
 public sealed class TextKind : AnnotationKind
 {
-    static readonly string[] Extra = { "at" };
+    static readonly string[] Extra = { "at", "side", "x", "y" };
     public override string Name => "Text";
     public override Duration DefaultDuration => Duration.For(60);
     public override IReadOnlyList<string> Options => Extra;
 
     public override void Read(AnnotationLine line, Annotation a, List<string> errors)
     {
-        a.Text = string.Join(line.Separator, line.Args);
+        a.Text = line.Shown();
         if (a.Text.Trim().Length == 0) errors.Add("Text needs the text to show");
+        if (line.Options.TryGetValue("x", out string x) && Number(x, "x", errors, out float dx)) a.X = dx;
+        if (line.Options.TryGetValue("y", out string y) && Number(y, "y", errors, out float dy)) a.Y = dy;
         a.Place = AnnotationPlace.Top;
-        if (!line.Options.TryGetValue("at", out string at)) return;
+        bool sided = line.Options.TryGetValue("side", out string side);
+        if (sided) a.Side = LabelSides.Parse(side, errors) ?? LabelSide.Above;
+        string at = line.Options.GetValueOrDefault("at", "top");
+        if (sided && !at.Equals("player", StringComparison.OrdinalIgnoreCase)) errors.Add("side= on Text needs at=player");
         switch (at.ToLowerInvariant())
         {
             case "top": a.Place = AnnotationPlace.Top; break;

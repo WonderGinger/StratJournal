@@ -10,6 +10,7 @@ SJ_CHAPTER=                         Chapter
 SJ_CATEGORY=                        Category
 SJ_SEARCH_HINT=                     Search rooms, authors, tags, time i.e. after:2026-06
 SJ_QUICK_MENU_KEY=                  Open Strat Journal
+SJ_COMBO=                           Bind several to hold them together
 SJ_THIS_CHECKPOINT=                 In This Checkpoint
 SJ_OPEN_JOURNAL=                    Open Journal
 SJ_ANY=                             Any

@@ -12,7 +12,7 @@ namespace Celeste.Mod.StratJournal;
 /// other tools (the training dashboard) can read it too.
 public static class JournalCache
 {
-    public const int Version = 3;
+    public const int Version = 4;
 
     sealed class IndexFile
     {

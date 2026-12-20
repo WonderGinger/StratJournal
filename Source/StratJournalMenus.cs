@@ -123,6 +123,13 @@ public static class StratJournalMenus
     // the journal's binding screens: resetting copies the game's bindings into the playback controls again
     sealed class KeyboardBindings() : ModuleSettingsKeyboardConfigUI(StratJournalModule.Instance)
     {
+        // under the quick menu's entry, the first
+        public override void Reload(int index = -1)
+        {
+            base.Reload(index);
+            NoteCombo(this);
+        }
+
         public override void Reset()
         {
             base.Reset();
@@ -133,12 +140,25 @@ public static class StratJournalMenus
 
     sealed class ControllerBindings() : ModuleSettingsButtonConfigUI(StratJournalModule.Instance)
     {
+        // under the quick menu's entry, the first
+        public override void Reload(int index = -1)
+        {
+            base.Reload(index);
+            NoteCombo(this);
+        }
+
         public override void Reset()
         {
             base.Reset();
             StratJournalModule.Settings.RecopyPlaybackController();
             Reload(Selection);
         }
+    }
+
+    static void NoteCombo(TextMenu config)
+    {
+        int quickMenu = config.Items.FindIndex(item => item is TextMenu.Setting);
+        if (quickMenu >= 0) config.Insert(quickMenu + 1, new TextMenu.SubHeader(Dialog.Clean(DialogIds.ComboId), false));
     }
 
     static void OpenBindings(TextMenu options, TextMenu config)

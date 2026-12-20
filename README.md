@@ -142,6 +142,8 @@ The journal lists strats by chapter, then checkpoint, then room. A room can have
 - **Arguments** are separated by commas, as in CelesteTAS commands.
 - **Quotes:** put text in double quotes when it contains a comma or `=`:
   `# @Text, "Wait, then jump"`. Inside quotes, `\"` is a quote.
+- **Line breaks:** `\n` in the text of a `Text`, `Marker`, `Zone`, `Check` or `Pause` starts a new
+  line: `# @Text, Hold jump\nuntil the wall`.
 - **Options** (`name=value`) come after the arguments, in any order, each at most once.
 
 **When an annotation shows.** It starts on the frame of the **next input line below it**, the same
@@ -172,7 +174,7 @@ These draw while the strat plays. They take the timing options below.
 
 | Kind | Arguments | Draws | Shown by default |
 |---|---|---|---|
-| `Text` | the text | A caption. `at=` places it: `top` (the default), `bottom`, `center`, or `player` (next to Madeline, following her). | 60 frames |
+| `Text` | the text | A caption. `at=` places it: `top` (the default), `bottom`, `center`, or `player` (next to Madeline, following her). With `at=player`, `side=` puts it `above` (the default), `below`, `left` or `right` of her. `x=` and `y=` move it from there, in game pixels (the screen is 320 × 180; y goes down): `x=-20` is 20 pixels left. | 60 frames |
 | `Marker` | `x, y` and an optional label | A pin on a spot in the room: a dot, a short stem and the label past it. The label can also be given as `label=`. `side=` puts the stem and label `above` (the default), `below`, `left` or `right` of the spot, for spots near the screen's edges. | to the end |
 | `Zone` | `left, top, right, bottom` and an optional label | A rectangle in the room, with the label. The label can also be given as `label=`. `side=` puts the label outside the middle of the `above` (the default), `below`, `left` or `right` edge. | to the end |
 
@@ -254,7 +256,8 @@ how to write them. A `# @Check` above the **same input line** shows them while t
   `Repeat` or `Play`. For a strat with `Speed` or `Pause` lines, an "Auto timing" box at the bottom
   left shows whether they're playing; click it to have them again from where playback is.
 - **Watch it as players will:** **Strat Journal** on the main menu, or the quick menu in a level
-  (press **N** by default; it can be rebound in the mod's options). A `console load` plays on
+  (press **N** by default; it can be rebound in the mod's options, and several keys or buttons
+  bound to it are a combo, held together). A `console load` plays on
   CelesteTAS's debug save, so your own saves aren't touched. From the main menu, playback waits on
   the level's first frame until the game has caught up with the load, so it doesn't play unseen.
 

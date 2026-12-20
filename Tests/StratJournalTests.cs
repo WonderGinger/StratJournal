@@ -133,6 +133,40 @@ public class StratJournalTests
     }
 
     [Fact]
+    public void TypedLineBreaksShowInEveryText()
+    {
+        var t = Timeline("# @Text, \"Hold, jump\\nuntil the wall\"", "# @Text, one\\ntwo\\nthree", "# @Marker, 1, 2, a\\nb",
+            "# @Marker, 1, 2, label=c\\nd", "# @Zone, 1, 2, 3, 4, \"e\\nf\"", "# @Pause, 1, g\\nh", "# @Check, i\\nj", "# range: 1..2", "   10,R");
+        Assert.Empty(t.Errors);
+        Assert.Equal(new[] { "Hold, jump\nuntil the wall", "one\ntwo\nthree", "a\nb", "c\nd", "e\nf", "i\nj" }, t.Annotations.Select(a => a.Text));
+        Assert.Equal("g\nh", Assert.Single(t.Pauses).Text);
+
+        Assert.Contains("needs the text", Assert.Single(Timeline("# @Text, \\n", "   10").Errors).Message);
+    }
+
+    [Fact]
+    public void TextsTakeAnOffsetAndASideOfMadeline()
+    {
+        var t = Timeline("# @Text, a", "# @Text, b, x=-20, y=4.5", "# @Text, c, at=player", "# @Text, d, at=Player, side=left, x=3", "# @Text, e, at=player, side=Below", "   10");
+        Assert.Empty(t.Errors);
+        Assert.Equal(new[]
+        {
+            ("a", AnnotationPlace.Top, LabelSide.Above, 0f, 0f),
+            ("b", AnnotationPlace.Top, LabelSide.Above, -20f, 4.5f),
+            ("c", AnnotationPlace.Player, LabelSide.Above, 0f, 0f),
+            ("d", AnnotationPlace.Player, LabelSide.Left, 3f, 0f),
+            ("e", AnnotationPlace.Player, LabelSide.Below, 0f, 0f),
+        }, t.Annotations.Select(a => (a.Text, a.Place, a.Side, a.X, a.Y)));
+
+        string Error(string line) => Assert.Single(Timeline(line, "   10").Errors).Message;
+        Assert.Contains("x \"far\" isn't a number", Error("# @Text, a, x=far"));
+        Assert.Contains("side=\"under\" isn't above, below, left or right", Error("# @Text, a, at=player, side=under"));
+        Assert.Contains("needs at=player", Error("# @Text, a, side=left"));
+        Assert.Contains("needs at=player", Error("# @Text, a, at=bottom, side=left"));
+        Assert.Contains("isn't top, bottom, center or player", Error("# @Text, a, at=left"));
+    }
+
+    [Fact]
     public void MarkerLabelsGoAboveUnlessASideIsGiven()
     {
         var t = Timeline("# @Marker, 1, 2, a", "# @Marker, 1, 2, b, side=Left", "# @Marker, 1, 2, c, side=below", "# @Marker, 1, 2, side=under", "   10");
