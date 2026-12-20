@@ -812,6 +812,8 @@ public class StratJournalTests
             ("d", 89, 119),
         }, t.Annotations.Select(a => (a.Text, a.Start, a.End)));
         Assert.All(t.Annotations, a => Assert.IsType<FrameCheckerKind>(a.Kind));
+        // the frames of the input each checks, for the playback bar (none for a command line)
+        Assert.Equal(new[] { (41, 12), (53, 0), (53, 32), (89, 0), (89, 6) }, t.Annotations.Select(a => (a.Anchor, a.CheckedFrames)));
         Assert.Equal(new[] { (27, "Check needs the text to show"), (25, "no Frame Checker line (# range, until, fail) for the same input line") },
             t.Errors.Select(e => (e.Line, e.Message)));
 

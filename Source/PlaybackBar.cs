@@ -5,8 +5,8 @@ using Monocle;
 
 namespace Celeste.Mod.StratJournal;
 
-/// The strip along the bottom while the journal plays a strat: the strat's frames as a track, the
-/// spans of its `# @Check` lines, where playback is, the state and speed, and the controls with the
+/// The strip along the bottom while the journal plays a strat: the strat's frames as a track, where
+/// its sections start, its texts show and its checked inputs play, where playback is, the state and speed, and the controls with the
 /// player's own button icons. It hides itself while playing untouched (PlaybackControls.BarShown).
 /// Drawn with rectangles and the game's font and icons only.
 public sealed class PlaybackBar : Entity
@@ -14,7 +14,7 @@ public sealed class PlaybackBar : Entity
     const float BarHeight = 120f, TrackLeft = 260f, TrackRight = 1660f, TrackHeight = 10f;
     const float TrackY = 1080f - 78f, HintY = 1080f - 30f, TextScale = 0.5f, HintScale = 0.45f, IconScale = 0.5f;
     static readonly Color Panel = Color.Black * 0.6f, TrackColor = Color.White * 0.25f, PlayedColor = Color.White * 0.65f,
-        CheckColor = Calc.HexToColor("8be9c8"), Head = Color.White, Faint = Color.White * 0.6f;
+        CheckColor = Calc.HexToColor("8be9c8"), SectionColor = Calc.HexToColor("a0c4ff"), TextColor = Color.White * 0.8f, Head = Color.White, Faint = Color.White * 0.6f;
 
     float alpha;
     // text rebuilt only when what it shows changes
@@ -39,12 +39,23 @@ public sealed class PlaybackBar : Entity
         float width = TrackRight - TrackLeft;
         float X(int frame) => TrackLeft + width * Math.Clamp(frame, 0, total) / total;
 
-        // the track, the Check spans on it, what's played, and the playhead
+        // the track; on it the checked inputs' frames, above it when texts show (a gap between
+        // ones that touch), across it where sections start; what's played, and the playhead
         Draw.Rect(TrackLeft, TrackY, width, TrackHeight, TrackColor * alpha);
         var annotations = StratJournalManager.Timeline.Annotations;
         for (int i = 0; i < annotations.Count; i++)
-            if (annotations[i] is { Kind: FrameCheckerKind } a)
-                Draw.Rect(X(a.Start), TrackY, Math.Max(2f, X(a.End) - X(a.Start)), TrackHeight, CheckColor * 0.9f * alpha);
+            switch (annotations[i])
+            {
+                case { Kind: FrameCheckerKind } a:
+                    Draw.Rect(X(a.Anchor), TrackY, Math.Max(2f, X(a.Anchor + a.CheckedFrames) - X(a.Anchor)), TrackHeight, CheckColor * 0.9f * alpha);
+                    break;
+                case { Kind: TextKind } a:
+                    Draw.Rect(X(a.Start), TrackY - 7f, Math.Max(2f, X(a.End) - X(a.Start) - 2f), 4f, TextColor * alpha);
+                    break;
+            }
+        var sections = StratJournalManager.Timeline.Sections;
+        for (int i = 0; i < sections.Count; i++)
+            Draw.Rect(X(sections[i].Frame) - 1f, TrackY - 12f, 2f, TrackHeight + 16f, SectionColor * alpha);
         Draw.Rect(TrackLeft, TrackY + TrackHeight / 2f - 1f, X(played) - TrackLeft, 2f, PlayedColor * alpha);
         Draw.Rect(X(played) - 2f, TrackY - 8f, 4f, TrackHeight + 16f, Head * alpha);
 

@@ -61,4 +61,6 @@ public sealed class Annotation
     public float Height { get; set; }
     /// A `# @Check`'s range's values, from the strat's Frame Checker results; null without them.
     public FrameWindow Window { get; set; }
+    /// A `# @Check`'s input line's frames from the anchor (0 for a command line).
+    public int CheckedFrames { get; init; }
 }

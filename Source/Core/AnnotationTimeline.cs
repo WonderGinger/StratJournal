@@ -182,6 +182,7 @@ public sealed class AnnotationTimeline
             {
                 Kind = FrameCheckerKind.Instance, File = first.File, Line = first.Line, Anchor = first.Frame,
                 Duration = Duration.For(frames), Place = AnnotationPlace.Bottom, Side = check.Side, Window = window,
+                CheckedFrames = FrameCheckerLines.Frames(target),
                 Text = string.Join(check.Line.Separator, check.Line.Args),
             };
             lineErrors.Clear();
