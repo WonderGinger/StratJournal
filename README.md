@@ -23,7 +23,7 @@ every annotation for reference.
 - [Everest](https://everestapi.github.io/) 1.5935 or later
 - [CelesteTAS](https://github.com/EverestAPI/CelesteTAS-EverestInterop) 3.47.0 or later, with
   Celeste Studio to write strats in
-- [SpeedrunTool](https://github.com/DemoJameson/CelesteSpeedrunTool) 3.27.2 or later
+- [SpeedrunTool](https://github.com/DemoJameson/CelesteSpeedrunTool) 3.29.2 or later
 - [Frame Checker](https://gamebanana.com/mods/703842) 0.5.0 or later, for strats that show frame windows
 
 ## A strat file
@@ -262,6 +262,10 @@ how to write them. A `# @Check` above the **same input line** shows them while t
   Cancel) and can be rebound in the journal's key config. Seeking needs a strat without `Read`,
   `Repeat` or `Play`. For a strat with `Speed` or `Pause` lines, an "Auto timing" box at the bottom
   left shows whether they're playing; click it to have them again from where playback is.
+- **Play From Here:** its key (a copy of SpeedrunTool's Save State key at first, held together
+  like it) saves a SpeedrunTool state on the frame on screen, in your current slot, and gives you
+  control there. The game waits until you press something. Your load-state key brings you back to
+  that frame.
 - **Watch it as players will:** **Strat Journal** on the main menu, or the quick menu in a level
   (press **N** by default; it can be rebound in the mod's options, and several keys or buttons
   bound to it are a combo, held together). A `console load` plays on

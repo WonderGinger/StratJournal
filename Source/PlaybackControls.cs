@@ -110,6 +110,7 @@ public static class PlaybackControls
         var settings = StratJournalModule.Settings;
         if (RealInput.Pressed(settings.PlaybackStop) || RealInput.KeyPressed(Keys.Escape)) { StratJournalManager.StopWatching(); return; }
         if (RealInput.Pressed(settings.PlaybackRestart)) { StratJournalManager.Watch(StratJournalManager.Watching); return; }
+        if (SeekingTo == null && RealInput.ComboPressed(settings.PlaybackPlayFromHere)) { StratJournalManager.PlayFromHere(); return; }
 
         if (SeekingTo is int target) { WaitForSeek(target); return; }
         if (settleOnArrival && Engine.Scene is Level) StartSettling();

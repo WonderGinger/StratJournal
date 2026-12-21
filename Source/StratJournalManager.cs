@@ -69,6 +69,7 @@ public static class StratJournalManager
     {
         typeof(TasApi).ModInterop();
         typeof(FrameCheckerImports).ModInterop();
+        typeof(SpeedrunToolImports).ModInterop();
     }
 
     public static void Unload()
@@ -300,6 +301,21 @@ public static class StratJournalManager
         sawRunning = false;
         startFrames = 0;
         TasBridge.Play(PlaybackPath);
+    }
+
+    /// Play from here: a SpeedrunTool savestate in the player's slot on the frame on screen, and
+    /// Madeline theirs. CelesteTAS lets go and the state is saved in one step, before the level
+    /// updates with the player's input; SpeedrunTool then holds the frame until they press
+    /// something.
+    public static void PlayFromHere()
+    {
+        if (Watching == null || PlaybackControls.SeekingTo != null || !TasBridge.Running
+            || Engine.Scene is not Level { Paused: false } || SpeedrunToolImports.SaveState == null) return;
+        TasBridge.StopThen(() =>
+        {
+            if (!SpeedrunToolImports.SaveState()) Say(Dialog.Clean(DialogIds.NotSavedHereId));
+        });
+        StopWatching(stopTas: false);
     }
 
     public static void StopWatching(bool stopTas = true)

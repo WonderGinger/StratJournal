@@ -120,10 +120,11 @@ public static class StratJournalMenus
         ShowAuthorMode();
     }
 
-    // the journal's binding screens: resetting copies the game's bindings into the playback controls again
+    // the journal's binding screens: resetting copies the game's bindings (and SpeedrunTool's Save
+    // State) into the playback controls again
     sealed class KeyboardBindings() : ModuleSettingsKeyboardConfigUI(StratJournalModule.Instance)
     {
-        // under the quick menu's entry, the first
+        // under the quick menu's entry and Play From Here's
         public override void Reload(int index = -1)
         {
             base.Reload(index);
@@ -140,7 +141,7 @@ public static class StratJournalMenus
 
     sealed class ControllerBindings() : ModuleSettingsButtonConfigUI(StratJournalModule.Instance)
     {
-        // under the quick menu's entry, the first
+        // under the quick menu's entry and Play From Here's
         public override void Reload(int index = -1)
         {
             base.Reload(index);
@@ -157,7 +158,9 @@ public static class StratJournalMenus
 
     static void NoteCombo(TextMenu config)
     {
-        int quickMenu = config.Items.FindIndex(item => item is TextMenu.Setting);
+        // the quick menu's key and Play From Here's (the first setting and the last)
+        int quickMenu = config.Items.FindIndex(item => item is TextMenu.Setting), playFromHere = config.Items.FindLastIndex(item => item is TextMenu.Setting);
+        if (playFromHere > quickMenu) config.Insert(playFromHere + 1, new TextMenu.SubHeader(Dialog.Clean(DialogIds.ComboId), false));
         if (quickMenu >= 0) config.Insert(quickMenu + 1, new TextMenu.SubHeader(Dialog.Clean(DialogIds.ComboId), false));
     }
 

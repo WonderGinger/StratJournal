@@ -25,6 +25,8 @@ public static class DialogIds
     public const string SlowerId = "SJ_SLOWER";
     public const string RestartId = "SJ_RESTART";
     public const string StopId = "SJ_STOP";
+    public const string PlayFromHereId = "SJ_PLAY_FROM_HERE";
+    public const string NotSavedHereId = "SJ_NOT_SAVED_HERE";
     public const string FrameId = "SJ_FRAME";
     public const string SpeedId = "SJ_SPEED";
     public const string AuthorTimingId = "SJ_AUTHOR_TIMING";

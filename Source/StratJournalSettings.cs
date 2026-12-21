@@ -60,6 +60,11 @@ public class StratJournalSettings : EverestModuleSettings
     [SettingName(DialogIds.StopId)]
     public ButtonBinding PlaybackStop { get; set; }
 
+    // a copy of SpeedrunTool's Save State at first, held together like it (SpeedrunTool's own
+    // hotkeys are off while a TAS plays)
+    [SettingName(DialogIds.PlayFromHereId)]
+    public ButtonBinding PlaybackPlayFromHere { get; set; }
+
     // each playback control and the game binding it starts as a copy of
     IEnumerable<(Func<ButtonBinding> Get, Action<ButtonBinding> Set, Binding Game)> PlaybackBindings()
     {
@@ -85,6 +90,12 @@ public class StratJournalSettings : EverestModuleSettings
             CopyController(binding, game);
             set(binding);
         }
+        if (PlaybackPlayFromHere == null)
+        {
+            PlaybackPlayFromHere = new ButtonBinding();
+            CopySaveStateKeyboard();
+            CopySaveStateController();
+        }
     }
 
     /// Copies the game's bindings again, as the config screens' reset does.
@@ -92,12 +103,26 @@ public class StratJournalSettings : EverestModuleSettings
     {
         foreach (var (get, _, game) in PlaybackBindings())
             if (get() is ButtonBinding binding) CopyKeyboard(binding, game);
+        CopySaveStateKeyboard();
     }
 
     public void RecopyPlaybackController()
     {
         foreach (var (get, _, game) in PlaybackBindings())
             if (get() is ButtonBinding binding) CopyController(binding, game);
+        CopySaveStateController();
+    }
+
+    void CopySaveStateKeyboard()
+    {
+        if (PlaybackPlayFromHere != null && SpeedrunTool.SpeedrunToolSettings.Instance?.KeyboardSaveState is { } keys)
+            (PlaybackPlayFromHere.Keys, PlaybackPlayFromHere.MouseButtons) = (new List<Keys>(keys), new List<MInput.MouseData.MouseButtons>());
+    }
+
+    void CopySaveStateController()
+    {
+        if (PlaybackPlayFromHere != null && SpeedrunTool.SpeedrunToolSettings.Instance?.ControllerSaveState is { } buttons)
+            PlaybackPlayFromHere.Buttons = new List<Buttons>(buttons);
     }
 
     static void CopyKeyboard(ButtonBinding binding, Binding game)

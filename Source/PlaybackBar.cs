@@ -18,7 +18,7 @@ public sealed class PlaybackBar : Entity
 
     float alpha;
     // text rebuilt only when what it shows changes
-    string language, playing, paused, seeking, frameLabel, speed, authorTiming, playPause, restart, stop;
+    string language, playing, paused, seeking, frameLabel, speed, authorTiming, playPause, restart, stop, playFromHere;
     readonly CachedNumber frameText = new(), dragText = new(), backText = new();
 
     public PlaybackBar()
@@ -120,7 +120,8 @@ public sealed class PlaybackBar : Entity
         x = Hint(x, frameLabel, 1, 2);
         x = Hint(x, speed, 3, 4);
         x = Hint(x, restart, 5);
-        Hint(x, stop, 6);
+        x = Hint(x, stop, 6);
+        Hint(x, playFromHere, 7);
     }
 
     float Hint(float x, string label, int first, int second = -1)
@@ -141,7 +142,7 @@ public sealed class PlaybackBar : Entity
     // the icons for the bindings, looked up again when the input device changes or now and then
     // (the player may rebind), not every frame. They come from the bindings' own lists: while it
     // plays, CelesteTAS empties mods' buttons and has the game show controller prompts.
-    readonly MTexture[] icons = new MTexture[7];
+    readonly MTexture[] icons = new MTexture[8];
     const int IconsFor = 60;
     bool iconsForPad;
     int iconsAge = IconsFor;
@@ -151,7 +152,7 @@ public sealed class PlaybackBar : Entity
         if (iconsForPad == RealInput.PadInUse && ++iconsAge < IconsFor) return;
         (iconsForPad, iconsAge) = (RealInput.PadInUse, 0);
         var s = StratJournalModule.Settings;
-        var bindings = new[] { s.PlaybackPlayPause, s.PlaybackStepBack, s.PlaybackStepForward, s.PlaybackFaster, s.PlaybackSlower, s.PlaybackRestart, s.PlaybackStop };
+        var bindings = new[] { s.PlaybackPlayPause, s.PlaybackStepBack, s.PlaybackStepForward, s.PlaybackFaster, s.PlaybackSlower, s.PlaybackRestart, s.PlaybackStop, s.PlaybackPlayFromHere };
         for (int i = 0; i < icons.Length; i++)
             icons[i] = bindings[i] is not ButtonBinding b ? null
                 : iconsForPad ? b.Buttons.Count > 0 ? Input.GuiSingleButton(b.Buttons[0], Input.PrefixMode.Attached, null) : null
@@ -171,6 +172,7 @@ public sealed class PlaybackBar : Entity
         playPause = Dialog.Clean(DialogIds.PlayPauseId);
         restart = Dialog.Clean(DialogIds.RestartId);
         stop = Dialog.Clean(DialogIds.StopId);
+        playFromHere = Dialog.Clean(DialogIds.PlayFromHereId);
     }
 
     // a number's text, made again only when the number changes

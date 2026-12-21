@@ -85,6 +85,9 @@ public static class TasBridge
 
     public static void Stop() { if (Works) CelesteTas.Stop(); }
 
+    /// Stops the run and calls `after` in the same step, before the level's next update.
+    public static void StopThen(Action after) { if (Works) CelesteTas.StopThen(after); }
+
     /// Makes a file CelesteTAS's file again, unless something else (Studio opening a file) has
     /// replaced `from` since. CelesteTAS reads it when its file changes.
     public static void GiveBack(string file, string from) { if (Works) CelesteTas.GiveBack(file, from); }
@@ -164,6 +167,12 @@ public static class TasBridge
         public static void Stop() => TasManager.AddMainThreadAction(() =>
         {
             if (TasManager.Running) TasManager.DisableRun();
+        });
+
+        public static void StopThen(Action after) => TasManager.AddMainThreadAction(() =>
+        {
+            if (TasManager.Running) TasManager.DisableRun();
+            after();
         });
 
         public static void GiveBack(string file, string from) => TasManager.AddMainThreadAction(() =>
