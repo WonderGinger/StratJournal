@@ -124,13 +124,6 @@ public static class StratJournalMenus
     // State) into the playback controls again
     sealed class KeyboardBindings() : ModuleSettingsKeyboardConfigUI(StratJournalModule.Instance)
     {
-        // under the quick menu's entry and Play From Here's
-        public override void Reload(int index = -1)
-        {
-            base.Reload(index);
-            NoteCombo(this);
-        }
-
         public override void Reset()
         {
             base.Reset();
@@ -141,27 +134,12 @@ public static class StratJournalMenus
 
     sealed class ControllerBindings() : ModuleSettingsButtonConfigUI(StratJournalModule.Instance)
     {
-        // under the quick menu's entry and Play From Here's
-        public override void Reload(int index = -1)
-        {
-            base.Reload(index);
-            NoteCombo(this);
-        }
-
         public override void Reset()
         {
             base.Reset();
             StratJournalModule.Settings.RecopyPlaybackController();
             Reload(Selection);
         }
-    }
-
-    static void NoteCombo(TextMenu config)
-    {
-        // the quick menu's key and Play From Here's (the first setting and the last)
-        int quickMenu = config.Items.FindIndex(item => item is TextMenu.Setting), playFromHere = config.Items.FindLastIndex(item => item is TextMenu.Setting);
-        if (playFromHere > quickMenu) config.Insert(playFromHere + 1, new TextMenu.SubHeader(Dialog.Clean(DialogIds.ComboId), false));
-        if (quickMenu >= 0) config.Insert(quickMenu + 1, new TextMenu.SubHeader(Dialog.Clean(DialogIds.ComboId), false));
     }
 
     static void OpenBindings(TextMenu options, TextMenu config)

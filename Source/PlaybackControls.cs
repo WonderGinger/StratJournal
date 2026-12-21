@@ -66,13 +66,12 @@ public static class PlaybackControls
     /// A watch began: from the start (the author's speeds), or seeking to a section, then playing.
     /// `settle`: it began in the overworld from the start, so it waits on the level's first frame
     /// until the game catches up with the load.
-    public static void Began(JournalEntry entry, int? seekTo, bool author, bool settle)
+    public static void Began(int? seekTo, bool author, bool settle)
     {
         if (!mouseSaved) (mouseSaved, mouseWasVisible) = (true, Engine.Instance.IsMouseVisible);
         (SpeedIndex, ViewerMode, Playing, StepBackPending, Dragging, Idle) = (0, !author, true, 0, false, 0);
         (settleOnArrival, Settling) = (settle && seekTo == null, false);
         SeekingTo = null;
-        GhostFrames.Begin(entry);
         if (seekTo is int frame) Arriving(frame, play: true, author);
     }
 
@@ -106,8 +105,11 @@ public static class PlaybackControls
         Idle++;
         if (RealInput.Changed || RealInput.MouseMoved) Idle = 0;
 
-        // Stop and Restart work while a seek is on its way too
         var settings = StratJournalModule.Settings;
+        // Play From Here's combo goes before Stop and Restart, as it may have their button in it; as
+        // a single key it goes after them, so a key they share stays theirs
+        if (SeekingTo == null && RealInput.ComboPressed(settings.PlaybackPlayFromHere, atLeast: 2)) { StratJournalManager.PlayFromHere(); return; }
+        // Stop and Restart work while a seek is on its way too
         if (RealInput.Pressed(settings.PlaybackStop) || RealInput.KeyPressed(Keys.Escape)) { StratJournalManager.StopWatching(); return; }
         if (RealInput.Pressed(settings.PlaybackRestart)) { StratJournalManager.Watch(StratJournalManager.Watching); return; }
         if (SeekingTo == null && RealInput.ComboPressed(settings.PlaybackPlayFromHere)) { StratJournalManager.PlayFromHere(); return; }
@@ -207,15 +209,20 @@ public static class PlaybackControls
     /// From a frame on, playing on with the author's timing or at the viewer's speed (play at the end).
     public static void PlayFrom(int frame) => Seek(frame, play: true, author: !ViewerMode);
 
-    /// The frame on screen again from the playback file as it is now (a variation picked), playing
-    /// or paused as it was.
-    public static void Refresh() => Seek(TasBridge.Played, Playing, author: !ViewerMode);
+    /// The frame on screen again from a variation's scan, playing or paused as it was (paused when
+    /// that's the variation's end). False when it can't.
+    public static bool Refresh(TasScan scan) =>
+        Seek(scan, TasBridge.Played, Playing && TasBridge.Played < scan.TotalFrames, author: !ViewerMode);
 
-    static void Seek(int frame, bool play, bool author = false)
+    static void Seek(int frame, bool play, bool author = false) => Seek(StratJournalManager.PlayingScan, frame, play, author);
+
+    static bool Seek(TasScan scan, int frame, bool play, bool author)
     {
-        frame = Math.Clamp(frame, 0, Math.Max(0, TasBridge.TotalFrames));
-        if (!StratJournalManager.SeekTo(frame, author)) return;
+        if (scan == null) return false;
+        frame = Math.Clamp(frame, 0, scan.TotalFrames);
+        if (!StratJournalManager.SeekTo(scan, frame, author)) return false;
         Arriving(frame, play, author);
+        return true;
     }
 
     static void Arriving(int frame, bool play, bool author = false)

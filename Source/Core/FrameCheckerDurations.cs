@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Text.RegularExpressions;
 
 namespace Celeste.Mod.StratJournal;
 
@@ -12,7 +11,6 @@ namespace Celeste.Mod.StratJournal;
 public sealed class FrameCheckerDurations
 {
     public const string FileName = "experiment_durations.csv";
-    static readonly Regex InputLine = new(@"^(\s*)(\d+)(.*)$");
 
     /// The varied lines (from 1), in the file's column order.
     public int[] Lines { get; private set; }
@@ -43,21 +41,24 @@ public sealed class FrameCheckerDurations
     }
 
     /// Why these durations don't belong to a strat with these lines and results, or null when they
-    /// do: the same varied lines, the same trials, and each trial's range frames its values there.
+    /// do: results that fit the strat, the same varied lines, the same trials, and each trial's
+    /// range frames its values there.
     public string Mismatch(IReadOnlyList<string> lines, FrameCheckerRun run)
     {
+        if (run.Mismatch(FrameCheckerRun.RangesIn(lines)) is { } results) return $"{JournalIndex.ResultsFile} doesn't fit: {results}";
         var varied = VariedLines(lines);
         if (!varied.SetEquals(Lines))
             return $"its lines ({string.Join(", ", Lines)}) aren't the strat's range and until lines ({string.Join(", ", varied.OrderBy(l => l))})";
-        var trials = run.Blocks.Select(b => b.Trial).ToHashSet();
-        if (!trials.SetEquals(Trials.Keys)) return $"it has {Trials.Count} trials, {JournalIndex.ResultsFile} has {trials.Count}";
+        if (!run.Trials.Select(t => t.Id).ToHashSet().SetEquals(Trials.Keys)) return $"it has {Trials.Count} trials, {JournalIndex.ResultsFile} has {run.Trials.Count}";
         var ranges = RangeLines(lines);
-        foreach (var block in run.Blocks)
+        for (int range = 0; range < ranges.Count; range++)
         {
-            if (block.Variable >= ranges.Count) continue;
-            int column = Array.IndexOf(Lines, ranges[block.Variable]);
-            if (Trials[block.Trial][column] != block.Value)
-                return $"trial {block.Trial} has {Trials[block.Trial][column]} frames on line {ranges[block.Variable]}, {JournalIndex.ResultsFile} has {block.Value}";
+            int column = Array.IndexOf(Lines, ranges[range]);
+            // a range on a command has no frames
+            if (column < 0) return $"line {ranges[range]} isn't an input line";
+            foreach (var trial in run.Trials)
+                if (Trials[trial.Id][column] != trial.Ends[range].Value)
+                    return $"trial {trial.Id} has {Trials[trial.Id][column]} frames on line {ranges[range]}, {JournalIndex.ResultsFile} has {trial.Ends[range].Value}";
         }
         return null;
     }
@@ -68,10 +69,8 @@ public sealed class FrameCheckerDurations
         var varied = lines.ToArray();
         var frames = Trials[trial];
         for (int i = 0; i < Lines.Length; i++)
-        {
-            if (Lines[i] > varied.Length || InputLine.Match(varied[Lines[i] - 1]) is not { Success: true } input) continue;
-            varied[Lines[i] - 1] = input.Groups[1].Value + frames[i].ToString(CultureInfo.InvariantCulture) + input.Groups[3].Value;
-        }
+            if (Lines[i] <= varied.Length && InputLine.Parse(varied[Lines[i] - 1]) is { } input)
+                varied[Lines[i] - 1] = (input with { Frames = frames[i] }).ToString();
         return varied;
     }
 
@@ -79,7 +78,8 @@ public sealed class FrameCheckerDurations
     public static List<int> RangeLines(IReadOnlyList<string> lines) =>
         FrameCheckerRun.RangesIn(lines).Select(r => FrameCheckerLines.Target(lines, r.Line)?.Line ?? 0).ToList();
 
-    // the input lines under `# range:` and `# until:` lines (`##` lines are switched off)
+    // the input lines under `# range:` and `# until:` lines (`##` lines are switched off), 0 frames
+    // long included: a trial may play a line that way
     static HashSet<int> VariedLines(IReadOnlyList<string> lines)
     {
         var varied = new HashSet<int>();
@@ -88,7 +88,7 @@ public sealed class FrameCheckerDurations
             string text = lines[i].Trim();
             if (!text.StartsWith('#') || text.StartsWith("##")) continue;
             if (FrameCheckerLines.Parse(text.Substring(1).Trim()) is not { Name: "range" or "until" }) continue;
-            if (FrameCheckerLines.Target(lines, i + 1) is { } target && FrameCheckerLines.Frames(target.Text) > 0) varied.Add(target.Line);
+            if (FrameCheckerLines.Target(lines, i + 1) is { } target && InputLine.Parse(target.Text) != null) varied.Add(target.Line);
         }
         return varied;
     }

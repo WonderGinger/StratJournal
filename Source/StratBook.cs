@@ -223,13 +223,15 @@ public class OuiStratJournal : Oui
     {
         filters.Clear();
         var chapters = JournalRooms.Group(all, StratJournalManager.ChapterOrder, StratJournalManager.CheckpointOrder).Select(c => c.Chapter).ToList();
-        AddFilter(DialogIds.JournalChapterId, chapters, (q, v) => q.Chapter = v);
-        AddFilter(DialogIds.JournalCategoryId, JournalSearch.Values(all, JournalSearch.Categories), (q, v) => q.Category = v);
+        AddFilter(DialogIds.JournalChapterId, chapters, query.Chapter, (q, v) => q.Chapter = v);
+        AddFilter(DialogIds.JournalCategoryId, JournalSearch.Values(all, JournalSearch.Categories), query.Category, (q, v) => q.Category = v);
     }
 
-    void AddFilter(string dialogId, List<string> values, Action<JournalQuery, string> set)
+    // the value set before stays while there's still a strat with it
+    void AddFilter(string dialogId, List<string> values, string before, Action<JournalQuery, string> set)
     {
-        var f = new Filter { Label = Dialog.Clean(dialogId), Values = values, Set = set };
+        var f = new Filter { Label = Dialog.Clean(dialogId), Values = values, Set = set, Index = values.IndexOf(before) + 1 };
+        set(query, f.Value);
         Show(f);
         filters.Add(f);
     }

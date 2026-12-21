@@ -42,7 +42,6 @@ public sealed record PlaybackFile(List<string> Lines, int[] StratLines)
 {
     /// Speeds from this up fast-forward, which hides annotations.
     public const float FastSpeed = 5f;
-    static readonly Regex InputLine = new(@"^(\s*)(\d+)(\s*(?:,.*)?)$");
     // a breakpoint's forced stop and savestate marks: `***[!][S][speed]`
     static readonly Regex AuthorBreakpoint = new(@"^\*\*\*!?[Ss]?");
     // CelesteTAS's timing commands: a file with one isn't a draft
@@ -117,11 +116,9 @@ public sealed record PlaybackFile(List<string> Lines, int[] StratLines)
     static bool Split(string line, int offset, out string before, out string after)
     {
         (before, after) = (null, null);
-        var input = InputLine.Match(line);
-        if (!input.Success || !int.TryParse(input.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int frames) || offset >= frames) return false;
-        string indent = input.Groups[1].Value, rest = input.Groups[3].Value;
-        before = indent + offset.ToString(CultureInfo.InvariantCulture) + rest;
-        after = indent + (frames - offset).ToString(CultureInfo.InvariantCulture) + rest;
+        if (InputLine.Parse(line) is not { } input || offset >= input.Frames) return false;
+        before = (input with { Frames = offset }).ToString();
+        after = (input with { Frames = input.Frames - offset }).ToString();
         return true;
     }
 

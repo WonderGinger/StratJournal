@@ -54,13 +54,14 @@ public static class RealInput
     /// Whether a key or button changed since the last update.
     public static bool Changed => keyboard != lastKeyboard || pad != lastPad;
 
-    /// Whether everything bound is held since this update: all the keys, or all the buttons.
-    public static bool ComboPressed(ButtonBinding binding) =>
-        binding != null && ComboDown(binding, keyboard, pad) && !ComboDown(binding, lastKeyboard, lastPad);
+    /// Whether everything bound is held since this update: all the keys, or all the buttons, when
+    /// there are at least `atLeast` of them.
+    public static bool ComboPressed(ButtonBinding binding, int atLeast = 1) =>
+        binding != null && ComboDown(binding, keyboard, pad, atLeast) && !ComboDown(binding, lastKeyboard, lastPad, atLeast);
 
-    static bool ComboDown(ButtonBinding binding, KeyboardState keys, GamePadState buttons)
+    static bool ComboDown(ButtonBinding binding, KeyboardState keys, GamePadState buttons, int atLeast)
     {
-        bool allKeys = binding.Keys.Count > 0 && !OtherModifierDown(keys, binding), allButtons = binding.Buttons.Count > 0;
+        bool allKeys = binding.Keys.Count >= atLeast && !OtherModifierDown(keys, binding), allButtons = binding.Buttons.Count >= atLeast;
         foreach (var key in binding.Keys) allKeys &= keys.IsKeyDown(key);
         foreach (var button in binding.Buttons) allButtons &= buttons.IsButtonDown(button);
         return allKeys || allButtons;

@@ -66,10 +66,8 @@ public sealed class JournalEntry
     /// Its path, when it's there and fits the strat.
     public string Results { get; set; }
     public int ResultsTrials { get; set; }
-    /// Why the experiment.csv beside it can't be used.
-    public string ResultsProblem { get; set; }
     /// experiment.csv's and experiment_durations.csv's sizes and times folded together, to notice
-    /// a new one; 0 without experiment.csv.
+    /// a new one; 0 without experiment.csv, UnreadStamp when they couldn't be read.
     public long ResultsStamp { get; set; }
     /// The path of experiment_durations.csv beside it, when it fits the strat and its results: its
     /// trials can be watched as variations.
@@ -97,6 +95,8 @@ public static class JournalIndex
     public const long MaxFileSize = 4 << 20;
     /// The Frame Checker export published with a strat, beside its .tas (one strat per folder).
     public const string ResultsFile = "experiment.csv";
+    // no files' stamp, so they're read again next time
+    const long UnreadStamp = -1;
     // a day, a month or a year
     static readonly string[] DateFormats = { "yyyy-MM-dd", "yyyy-MM", "yyyy" };
 
@@ -238,18 +238,30 @@ public static class JournalIndex
     }
 
     /// The experiment.csv beside the strat, when it fits: the folder holds only this strat, and the
-    /// export's side and ranges match the strat's.
+    /// export's side and ranges match the strat's. A problem is a mistake of the strat's, which is
+    /// still listed.
     static void AttachResults(JournalEntry entry, string[] lines)
+    {
+        try { ReadResults(entry, lines); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // open in another program, say
+            entry.Errors.Add($"couldn't read its Frame Checker results: {e.Message}");
+            entry.ResultsStamp = UnreadStamp;
+        }
+    }
+
+    static void ReadResults(JournalEntry entry, string[] lines)
     {
         entry.ResultsStamp = ResultsStamp(entry.Path);
         if (entry.ResultsStamp == 0) return;
         string folder = System.IO.Path.GetDirectoryName(entry.Path) ?? "";
-        if (Directory.GetFiles(folder, "*.tas").Length > 1) { entry.ResultsProblem = $"{ResultsFile} is in a folder with more than one strat"; return; }
+        if (Directory.GetFiles(folder, "*.tas").Length > 1) { entry.Errors.Add($"{ResultsFile} is in a folder with more than one strat"); return; }
         var run = FrameCheckerRun.Parse(File.ReadAllText(System.IO.Path.Combine(folder, ResultsFile)), out string error);
         string problem = error ?? (run.AreaMode != entry.Side ? $"it's for side {"ABC"[Math.Clamp(run.AreaMode, 0, 2)]}" : run.Mismatch(FrameCheckerRun.RangesIn(lines)));
-        if (problem != null) { entry.ResultsProblem = $"{ResultsFile} doesn't fit: {problem}"; return; }
+        if (problem != null) { entry.Errors.Add($"{ResultsFile} doesn't fit: {problem}"); return; }
         entry.Results = System.IO.Path.Combine(folder, ResultsFile);
-        entry.ResultsTrials = run.Trials;
+        entry.ResultsTrials = run.Trials.Count;
 
         // the durations Frame Checker writes beside the export: each trial's frames, to watch it
         string path = System.IO.Path.Combine(folder, FrameCheckerDurations.FileName);

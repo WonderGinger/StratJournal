@@ -50,18 +50,15 @@ public sealed class FrameWindow
     public static FrameWindow Of(FrameCheckerRun run, int range, IReadOnlyList<int> own)
     {
         var (start, end, _) = run.Ranges()[range];
-        if (end < start) (start, end) = (end, start);
         var states = Enumerable.Repeat(WindowState.NotInResults, end - start + 1).ToArray();
         var ends = new (float X, float Y)?[end - start + 1];
-        bool Own(int variable, int value) => variable < own.Count && own[variable] == value;
-        // each trial's value on every range
-        foreach (var trial in run.Blocks.Where(b => b.Variable < run.Columns).GroupBy(b => b.Trial))
+        foreach (var (value, x, y) in run.Ends(own, range))
+            if (value >= start && value <= end) ends[value - start] = (x, y);
+        foreach (var trial in run.Trials)
         {
-            var blocks = trial.ToDictionary(b => b.Variable);
-            if (!blocks.TryGetValue(range, out var block) || block.Value < start || block.Value > end) continue;
-            int i = block.Value - start;
-            if (blocks.All(pair => pair.Key >= range || Own(pair.Key, pair.Value.Value))) ends[i] ??= (block.X, block.Y);
-            bool rest = blocks.All(pair => pair.Key == range || Own(pair.Key, pair.Value.Value));
+            int i = trial.Ends[range].Value - start;
+            if (i < 0 || i >= states.Length) continue;
+            bool rest = trial.Ends.All(b => b.Variable == range || b.Variable < own.Count && own[b.Variable] == b.Value);
             if (rest) states[i] = WindowState.Works;
             else if (states[i] == WindowState.NotInResults) states[i] = WindowState.WithOtherInputs;
         }

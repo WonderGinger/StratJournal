@@ -31,10 +31,19 @@ public class StratJournalSettings : EverestModuleSettings
     [SettingIgnore]
     public bool Annotations { get; set; } = true;
 
-    /// Opens the quick menu in a level; set in the journal's Keyboard and Controller Config.
+    // the bindings, in the journal's Keyboard and Controller Config: several keys on a hotkey are
+    // held together, any key bound to a playback control works by itself
+
+    /// Opens the quick menu in a level.
+    [SettingSubHeader(DialogIds.HotkeysId)]
     [SettingName(DialogIds.QuickMenuKeyId)]
     [DefaultButtonBinding(buttons: [], keys: [Keys.N])]
     public ButtonBinding QuickMenu { get; set; }
+
+    // a copy of SpeedrunTool's Save State at first, held together like it (SpeedrunTool's own
+    // hotkeys are off while a TAS plays)
+    [SettingName(DialogIds.PlayFromHereId)]
+    public ButtonBinding PlaybackPlayFromHere { get; set; }
 
     // the playback bar's controls, while the journal plays a strat; they start as copies of the
     // game's own bindings (PlaybackBindings), as ClimbTrials' replay controls do
@@ -59,11 +68,6 @@ public class StratJournalSettings : EverestModuleSettings
 
     [SettingName(DialogIds.StopId)]
     public ButtonBinding PlaybackStop { get; set; }
-
-    // a copy of SpeedrunTool's Save State at first, held together like it (SpeedrunTool's own
-    // hotkeys are off while a TAS plays)
-    [SettingName(DialogIds.PlayFromHereId)]
-    public ButtonBinding PlaybackPlayFromHere { get; set; }
 
     // each playback control and the game binding it starts as a copy of
     IEnumerable<(Func<ButtonBinding> Get, Action<ButtonBinding> Set, Binding Game)> PlaybackBindings()

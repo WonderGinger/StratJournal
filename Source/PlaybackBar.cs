@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Microsoft.Xna.Framework;
 using Monocle;
@@ -14,7 +15,7 @@ public sealed class PlaybackBar : Entity
     const float BarHeight = 120f, TrackLeft = 260f, TrackRight = 1660f, TrackHeight = 10f;
     const float TrackY = 1080f - 78f, HintY = 1080f - 30f, TextScale = 0.5f, HintScale = 0.45f, IconScale = 0.5f;
     static readonly Color Panel = Color.Black * 0.6f, TrackColor = Color.White * 0.25f, PlayedColor = Color.White * 0.65f,
-        CheckColor = Calc.HexToColor("8be9c8"), SectionColor = Calc.HexToColor("a0c4ff"), TextColor = Color.White * 0.8f, Head = Color.White, Faint = Color.White * 0.6f;
+        CheckColor = AnnotationLayers.FrameCheckerColor, SectionColor = AnnotationLayers.SectionColor, TextColor = Color.White * 0.8f, Head = Color.White, Faint = Color.White * 0.6f;
 
     float alpha;
     // text rebuilt only when what it shows changes
@@ -114,7 +115,7 @@ public sealed class PlaybackBar : Entity
     // the controls along the bottom, each with the player's own icon for its binding
     void Hints()
     {
-        Icons();
+        FindIcons();
         float x = TrackLeft;
         x = Hint(x, playPause, 0);
         x = Hint(x, frameLabel, 1, 2);
@@ -124,39 +125,58 @@ public sealed class PlaybackBar : Entity
         Hint(x, playFromHere, 7);
     }
 
+    // nothing for a control with no binding on the device in use
     float Hint(float x, string label, int first, int second = -1)
     {
-        x = Icon(x, icons[first]);
-        if (second >= 0) x = Icon(x, icons[second]);
+        float start = x;
+        x = Icons(x, icons[first]);
+        if (second >= 0) x = Icons(x, icons[second]);
+        if (x == start) return x;
         ActiveFont.Draw(label, new Vector2(x + 6f, HintY), new Vector2(0f, 0.5f), Vector2.One * HintScale, Faint * alpha);
         return x + 6f + ActiveFont.Measure(label).X * HintScale + 40f;
     }
 
-    float Icon(float x, MTexture icon)
+    // a binding's icons, with a + between a combo's
+    float Icons(float x, List<MTexture> binding)
     {
-        if (icon == null) return x;
-        icon.DrawJustified(new Vector2(x, HintY), new Vector2(0f, 0.5f), Color.White * alpha, IconScale);
-        return x + icon.Width * IconScale + 4f;
+        for (int i = 0; i < binding.Count; i++)
+        {
+            if (i > 0)
+            {
+                ActiveFont.Draw("+", new Vector2(x, HintY), new Vector2(0f, 0.5f), Vector2.One * HintScale, Faint * alpha);
+                x += ActiveFont.Measure('+').X * HintScale + 4f;
+            }
+            binding[i].DrawJustified(new Vector2(x, HintY), new Vector2(0f, 0.5f), Color.White * alpha, IconScale);
+            x += binding[i].Width * IconScale + 4f;
+        }
+        return x;
     }
 
-    // the icons for the bindings, looked up again when the input device changes or now and then
-    // (the player may rebind), not every frame. They come from the bindings' own lists: while it
-    // plays, CelesteTAS empties mods' buttons and has the game show controller prompts.
-    readonly MTexture[] icons = new MTexture[8];
+    // each binding's icons (its first key or button; all of them for a combo, held together),
+    // looked up again when the input device changes or now and then (the player may rebind), not
+    // every frame. They come from the bindings' own lists: while it plays, CelesteTAS empties
+    // mods' buttons and has the game show controller prompts.
+    readonly List<MTexture>[] icons = { new(), new(), new(), new(), new(), new(), new(), new() };
     const int IconsFor = 60;
     bool iconsForPad;
     int iconsAge = IconsFor;
 
-    void Icons()
+    void FindIcons()
     {
         if (iconsForPad == RealInput.PadInUse && ++iconsAge < IconsFor) return;
         (iconsForPad, iconsAge) = (RealInput.PadInUse, 0);
         var s = StratJournalModule.Settings;
         var bindings = new[] { s.PlaybackPlayPause, s.PlaybackStepBack, s.PlaybackStepForward, s.PlaybackFaster, s.PlaybackSlower, s.PlaybackRestart, s.PlaybackStop, s.PlaybackPlayFromHere };
         for (int i = 0; i < icons.Length; i++)
-            icons[i] = bindings[i] is not ButtonBinding b ? null
-                : iconsForPad ? b.Buttons.Count > 0 ? Input.GuiSingleButton(b.Buttons[0], Input.PrefixMode.Attached, null) : null
-                : b.Keys.Count > 0 ? Input.GuiKey(b.Keys[0], null) : null;
+        {
+            icons[i].Clear();
+            if (bindings[i] is not ButtonBinding b) continue;
+            int bound = iconsForPad ? b.Buttons.Count : b.Keys.Count;
+            if (b != s.PlaybackPlayFromHere) bound = Math.Min(bound, 1);
+            for (int j = 0; j < bound; j++)
+                if ((iconsForPad ? Input.GuiSingleButton(b.Buttons[j], Input.PrefixMode.Attached, null) : Input.GuiKey(b.Keys[j], null)) is MTexture icon)
+                    icons[i].Add(icon);
+        }
     }
 
     void Labels()

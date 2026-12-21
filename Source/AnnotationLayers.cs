@@ -10,8 +10,8 @@ namespace Celeste.Mod.StratJournal;
 /// savestates, stepping back and restarts need nothing special.
 public static class AnnotationLayers
 {
-    static readonly Color Accent = Calc.HexToColor("ffd84a"), SectionColor = Calc.HexToColor("a0c4ff"),
-        FrameCheckerColor = Calc.HexToColor("8be9c8");
+    static readonly Color Accent = Calc.HexToColor("ffd84a");
+    public static readonly Color SectionColor = Calc.HexToColor("a0c4ff"), FrameCheckerColor = Calc.HexToColor("8be9c8");
     const float CaptionScale = 0.7f, LabelScale = 0.5f, Stroke = 2f;
 
     public static void AddTo(Level level)
@@ -182,10 +182,17 @@ public static class AnnotationLayers
         }
     }
 
-    // Madeline's hitbox around her position (bottom center), as Frame Checker draws it
+    // Madeline's hitbox around her position (bottom center)
     const float HitboxHalfWidth = 4, HitboxHeight = 11, BoxGap = 8, ZoneGap = 4, PlayerGap = 5;
     // HUD pixels per game pixel
     const float HudScale = 6;
+
+    /// Where Frame Checker's overlay draws an end in the room: Madeline's hitbox at the rounded position.
+    public static (Vector2 TopLeft, Vector2 BottomRight) EndBox(float x, float y)
+    {
+        (x, y) = (MathF.Round(x), MathF.Round(y));
+        return (new Vector2(x - HitboxHalfWidth, y - HitboxHeight), new Vector2(x + HitboxHalfWidth, y));
+    }
 
     /// A check's text on one side of where its range's values end the line: the hitboxes Frame
     /// Checker's overlay draws there. False when no value has an end to draw beside.
@@ -195,9 +202,9 @@ public static class AnnotationLayers
         foreach (var end in window.Ends)
         {
             if (end is not { } at) continue;
-            float x = MathF.Round(at.X), y = MathF.Round(at.Y);
-            (left, right) = (Math.Min(left, x - HitboxHalfWidth), Math.Max(right, x + HitboxHalfWidth));
-            (top, bottom) = (Math.Min(top, y - HitboxHeight), Math.Max(bottom, y));
+            var (topLeft, bottomRight) = EndBox(at.X, at.Y);
+            (left, right) = (Math.Min(left, topLeft.X), Math.Max(right, bottomRight.X));
+            (top, bottom) = (Math.Min(top, topLeft.Y), Math.Max(bottom, bottomRight.Y));
         }
         if (left > right) return false;
         float middleX = (left + right) / 2, middleY = (top + bottom) / 2;

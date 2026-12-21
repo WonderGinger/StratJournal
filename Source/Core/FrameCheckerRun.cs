@@ -16,6 +16,9 @@ public readonly record struct TasRange(int Start, int End, string Keys, int Line
 public readonly record struct TrialBlock(int Trial, int Variable, int Start, int End, int Value, string Input,
     float X, float Y, float SpeedX, float SpeedY, int State, int Frames);
 
+/// A trial: where it ended each range's line, one block per range in order.
+public readonly record struct RangeTrial(int Id, TrialBlock[] Ends);
+
 /// A Frame Checker export (experiment.csv): its chapter, how many ranged lines it varied, and every
 /// trial's blocks.
 public sealed class FrameCheckerRun
@@ -26,16 +29,12 @@ public sealed class FrameCheckerRun
     public int AreaMode { get; private set; }
     public int Columns { get; private set; }
     public List<TrialBlock> Blocks { get; } = new();
-    public int Trials => Blocks.Select(b => b.Trial).Distinct().Count();
+    /// The trials, by id.
+    public List<RangeTrial> Trials { get; private set; } = new();
 
     /// The ranges the run varied, in order, as its rows give them.
     public List<(int Start, int End, string Input)> Ranges() =>
-        Blocks.Where(b => b.Variable < Columns).GroupBy(b => b.Variable).OrderBy(g => g.Key)
-            .Select(g => (g.First().Start, g.First().End, g.First().Input)).ToList();
-
-    /// A trial's value on each range, in order.
-    public int[] ValuesOf(int trial) =>
-        Blocks.Where(b => b.Trial == trial && b.Variable < Columns).OrderBy(b => b.Variable).Select(b => b.Value).ToArray();
+        Trials.Count == 0 ? new() : Trials[0].Ends.Select(b => (b.Start, b.End, b.Input)).ToList();
 
     /// The trial to play with `value` on range `range`: the first one that keeps the most of the
     /// other ranges' values in `current` (all of them, when that pair worked); null when no trial
@@ -44,14 +43,13 @@ public sealed class FrameCheckerRun
     {
         int? best = null;
         int bestKept = -1;
-        foreach (int trial in Blocks.Select(b => b.Trial).Distinct().OrderBy(t => t))
+        foreach (var (id, ends) in Trials)
         {
-            var values = ValuesOf(trial);
-            if (range >= values.Length || values[range] != value) continue;
+            if (range >= ends.Length || ends[range].Value != value) continue;
             int kept = 0;
-            for (int j = 0; j < values.Length; j++)
-                if (j != range && j < current.Count && values[j] == current[j]) kept++;
-            if (kept > bestKept) (best, bestKept) = (trial, kept);
+            for (int j = 0; j < ends.Length; j++)
+                if (j != range && j < current.Count && ends[j].Value == current[j]) kept++;
+            if (kept > bestKept) (best, bestKept) = (id, kept);
         }
         return best;
     }
@@ -60,17 +58,14 @@ public sealed class FrameCheckerRun
     /// the ranges before it (later ranges can't move it), by value.
     public List<(int Value, float X, float Y)> Ends(IReadOnlyList<int> current, int range)
     {
-        var ends = new List<(int Value, float X, float Y)>();
-        foreach (var block in Blocks)
+        var byValue = new SortedDictionary<int, TrialBlock>();
+        foreach (var (_, ends) in Trials)
         {
-            if (block.Variable != range || ends.Any(e => e.Value == block.Value)) continue;
-            var values = ValuesOf(block.Trial);
-            bool before = true;
-            for (int j = 0; j < range && before; j++) before = j < current.Count && values[j] == current[j];
-            if (before) ends.Add((block.Value, block.X, block.Y));
+            bool before = range < ends.Length;
+            for (int j = 0; j < range && before; j++) before = j < current.Count && ends[j].Value == current[j];
+            if (before) byValue.TryAdd(ends[range].Value, ends[range]);
         }
-        ends.Sort((a, b) => a.Value.CompareTo(b.Value));
-        return ends;
+        return byValue.Values.Select(b => (b.Value, b.X, b.Y)).ToList();
     }
 
     /// Reads an export; null with an error when it isn't one.
@@ -106,10 +101,15 @@ public sealed class FrameCheckerRun
             run.Blocks.Add(new TrialBlock(Int(Cell(0)), Int(Cell(1)), Int(Cell(2)), Int(Cell(3)), Int(Cell(4)), Cell(5),
                 Float(Cell(6)), Float(Cell(7)), Float(Cell(8)), Float(Cell(9)), Int(Cell(10)), Int(Cell(11))));
         }
+        run.Trials = run.Blocks.GroupBy(b => b.Trial).OrderBy(g => g.Key)
+            .Select(g => new RangeTrial(g.Key, g.Where(b => b.Variable < run.Columns).OrderBy(b => b.Variable).ToArray())).ToList();
+        foreach (var (id, ends) in run.Trials)
+            if (ends.Length != run.Columns || ends.Where((b, i) => b.Variable != i).Any()) { error = $"trial {id} doesn't have one row for each range"; return null; }
         return run;
     }
 
-    /// The `# range:` lines of a TAS, in order (`##` lines are switched off).
+    /// The `# range:` lines of a TAS, in order (`##` lines are switched off). Frame Checker takes a
+    /// range's ends in either order.
     public static List<TasRange> RangesIn(IReadOnlyList<string> lines)
     {
         var ranges = new List<TasRange>();
@@ -120,7 +120,8 @@ public sealed class FrameCheckerRun
             if (FrameCheckerLines.Parse(text.Substring(1).Trim()) is not { Name: "range" } directive) continue;
             var values = RangeValues.Match(directive.Value);
             if (!values.Success || FrameCheckerLines.Target(lines, i + 1) is not { } target) continue;
-            ranges.Add(new TasRange(Int(values.Groups[1].Value), Int(values.Groups[2].Value), Keys(target.Text), i + 1));
+            int a = Int(values.Groups[1].Value), b = Int(values.Groups[2].Value);
+            ranges.Add(new TasRange(Math.Min(a, b), Math.Max(a, b), Keys(target.Text), i + 1));
         }
         return ranges;
     }

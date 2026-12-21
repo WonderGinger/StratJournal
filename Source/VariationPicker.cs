@@ -12,13 +12,13 @@ namespace Celeste.Mod.StratJournal;
 /// outline would sit on Frame Checker's own).
 public static class VariationPicker
 {
-    static readonly Color Mint = Calc.HexToColor("8be9c8");
-    const float HitboxHalfWidth = 4, HitboxHeight = 11, LabelScale = 0.5f, LabelGap = 6;
+    static readonly Color Mint = AnnotationLayers.FrameCheckerColor;
+    const float LabelScale = 0.5f, LabelGap = 6;
 
     readonly record struct Target(int Range, int Value, float X, float Y, bool Playing, string Label);
 
     static readonly List<Target> targets = new();
-    static string[] builtFor;
+    static (TasScan Scan, FrameCheckerRun Run) builtFor;
     static int hovered = -1;
 
     /// Once a game update while watching, before the bar takes the mouse: true when a click here
@@ -46,18 +46,18 @@ public static class VariationPicker
     }
 
     // watching a strat with variations, not seeking or dragging; the targets worked out again when
-    // the lines playing change
+    // the lines playing or the results change
     static bool Active()
     {
         if (StratJournalManager.Watching == null || PlaybackControls.SeekingTo != null || PlaybackControls.Dragging
             || !StratJournalManager.CanSeek || StratJournalManager.Variations is not { } run) return false;
-        if (!ReferenceEquals(builtFor, StratJournalManager.PlayingLines)) Build(run);
+        if (builtFor != (StratJournalManager.PlayingScan, run)) Build(run);
         return targets.Count > 0;
     }
 
     static void Build(FrameCheckerRun run)
     {
-        builtFor = StratJournalManager.PlayingLines;
+        builtFor = (StratJournalManager.PlayingScan, run);
         targets.Clear();
         var playing = StratJournalManager.PlayingValues();
         var ranges = run.Ranges();
@@ -69,12 +69,12 @@ public static class VariationPicker
         }
     }
 
-    // a target's box on the HUD, where Frame Checker draws it: Madeline's hitbox at the rounded end
+    // a target's box on the HUD
     static (Vector2 TopLeft, Vector2 BottomRight) Box(Level level, Target target)
     {
-        float x = MathF.Round(target.X), y = MathF.Round(target.Y);
-        var a = AnnotationLayers.WorldToHud(level, new Vector2(x - HitboxHalfWidth, y - HitboxHeight));
-        var b = AnnotationLayers.WorldToHud(level, new Vector2(x + HitboxHalfWidth, y));
+        var (topLeft, bottomRight) = AnnotationLayers.EndBox(target.X, target.Y);
+        // mirror mode swaps the sides
+        Vector2 a = AnnotationLayers.WorldToHud(level, topLeft), b = AnnotationLayers.WorldToHud(level, bottomRight);
         return (Vector2.Min(a, b), Vector2.Max(a, b));
     }
 

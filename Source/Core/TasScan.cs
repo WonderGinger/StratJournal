@@ -11,7 +11,6 @@ namespace Celeste.Mod.StratJournal;
 /// Read, Repeat or Play; playback uses CelesteTAS's own parse.
 public sealed class TasScan
 {
-    static readonly Regex InputLine = new(@"^(\d+)\s*(,.*)?$");
     static readonly Regex LoadCommand = new(@"^(load|hard|rmx2)\d*$", RegexOptions.IgnoreCase);
     // CelesteTAS's room label, '#lvl_name' with an optional ' (2)' index
     static readonly Regex RoomLabel = new(@"^lvl_([^\(\)]*)(?:\s\((\d+)\))?$");
@@ -47,6 +46,14 @@ public sealed class TasScan
 
     public int LineLength(int frame) => LineLengths.GetValueOrDefault(frame);
 
+    /// The frames played before this scan and another of the same strat (a variation) first differ.
+    public int SameUntil(TasScan other)
+    {
+        for (int i = 0; i < InputLines.Count && i < other.InputLines.Count; i++)
+            if (InputLines[i] != other.InputLines[i]) return Math.Min(InputLines[i].Frame, other.InputLines[i].Frame);
+        return Math.Min(TotalFrames, other.TotalFrames);
+    }
+
     public static TasScan Read(string path, string text)
     {
         var scan = new TasScan { Lines = text.Replace("\r\n", "\n").Split('\n') };
@@ -60,8 +67,7 @@ public sealed class TasScan
             if (line.Length == 0 || line.StartsWith("***")) continue;
             if (line[0] == '#') { scan.Comment(path, number, line); continue; }
             if (char.IsLetter(line[0])) { scan.Command(line); continue; }
-            var input = InputLine.Match(line);
-            if (input.Success && int.TryParse(input.Groups[1].Value, out int frames) && frames > 0)
+            if (InputLine.Parse(line) is { Frames: > 0 and var frames })
             {
                 scan.LineLengths[scan.TotalFrames] = frames;
                 scan.InputLines.Add((scan.TotalFrames, number, frames));

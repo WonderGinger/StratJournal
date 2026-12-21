@@ -868,7 +868,7 @@ public class StratJournalTests
     {
         var run = FrameCheckerRun.Parse(Export(13, 14, "R,Z", 13, 14), out string error);
         Assert.Null(error);
-        Assert.Equal(("Celeste/4-GoldenRidge", 0, 1, 2), (run.AreaSid, run.AreaMode, run.Columns, run.Trials));
+        Assert.Equal(("Celeste/4-GoldenRidge", 0, 1, 2), (run.AreaSid, run.AreaMode, run.Columns, run.Trials.Count));
         Assert.Equal(new[] { (13, 14, "R,Z") }, run.Ranges());
         Assert.Equal(new TrialBlock(1, 0, 13, 14, 14, "R,Z", 8300.5f, -3460, 90, 0, 0, 84), run.Blocks[2]);
 
@@ -881,6 +881,11 @@ public class StratJournalTests
         Assert.Null(FrameCheckerRun.Parse("TrialID,X\n0,1", out error));
         Assert.Equal("not a Frame Checker export", error);
 
+        // a range written high to low is the same range
+        Assert.Null(run.Mismatch(FrameCheckerRun.RangesIn(Strat.Select(l => l.Replace("13..14", "14..13")).ToList())));
+        // a trial with a row missing or twice
+        Assert.Null(FrameCheckerRun.Parse(Export(13, 14, "R,Z", 13) + "0,0,13,14,13,\"R,Z\",0,0,0,0,0,1\n", out error));
+        Assert.Equal("trial 0 doesn't have one row for each range", error);
     }
 
     [Fact]
@@ -897,7 +902,7 @@ public class StratJournalTests
             var e = Assert.Single(entries);
             Assert.Equal(csv, e.Results);
             Assert.Equal(2, e.ResultsTrials);
-            Assert.Null(e.ResultsProblem);
+            Assert.DoesNotContain(e.Errors, x => x.Contains("experiment.csv"));
 
             // a new experiment.csv is noticed without the strat changing, and one that doesn't fit says why
             var cache = entries.ToDictionary(x => x.Path, StringComparer.OrdinalIgnoreCase);
@@ -905,12 +910,12 @@ public class StratJournalTests
             var again = JournalCache.Refresh(new[] { (root, "") }, cache, out bool changed, out _);
             Assert.True(changed);
             Assert.Null(again[0].Results);
-            Assert.Equal("experiment.csv doesn't fit: range 1 is 10..12 there, 13..14 in the strat", again[0].ResultsProblem);
+            Assert.Contains("experiment.csv doesn't fit: range 1 is 10..12 there, 13..14 in the strat", again[0].Errors);
 
             // one strat per folder: with two, the csv belongs to neither
             File.WriteAllText(csv, Export(13, 14, "R,Z", 13));
             File.WriteAllLines(Path.Combine(folder, "variant.tas"), Strat);
-            Assert.Contains("more than one strat", JournalIndex.Read(strat, "").ResultsProblem);
+            Assert.Contains(JournalIndex.Read(strat, "").Errors, x => x.Contains("more than one strat"));
         }
         finally
         {
@@ -960,6 +965,17 @@ public class StratJournalTests
             Assert.True(changed);
             Assert.Null(again[0].Durations);
             Assert.Contains(again[0].Errors, e => e.StartsWith("experiment_durations.csv doesn't fit: its lines (6, 9)"));
+
+            // open in another program, it's a mistake of a strat that's still read, and read again later
+            File.WriteAllText(durations, "TrialID,6,10\n0,13,17\n1,14,16\n");
+            cache = again.ToDictionary(x => x.Path, StringComparer.OrdinalIgnoreCase);
+            using (File.Open(durations, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                again = JournalCache.Refresh(new[] { (root, "") }, cache, out _, out _);
+            Assert.Null(again[0].ReadError);
+            Assert.Null(again[0].Durations);
+            Assert.Contains(again[0].Errors, e => e.StartsWith("couldn't read its Frame Checker results"));
+            cache = again.ToDictionary(x => x.Path, StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(durations, JournalCache.Refresh(new[] { (root, "") }, cache, out _, out _)[0].Durations);
         }
         finally
         {
@@ -968,10 +984,38 @@ public class StratJournalTests
     }
 
     [Fact]
+    public void ATrialCanPlayALineForNoFrames()
+    {
+        var strat = new[] { "console load 4", "  5", "# range: 0..1", "  1,R,Z", "  9" };
+        var run = FrameCheckerRun.Parse(Export(0, 1, "R,Z", 0, 1), out _);
+        var durations = FrameCheckerDurations.Parse("TrialID,4\n0,0\n1,1\n", out _);
+        Assert.Null(durations.Mismatch(strat, run));
+        // the lines as that trial plays them still fit, so another can be picked
+        var none = durations.Apply(strat, 0);
+        Assert.Equal("  0,R,Z", none[3]);
+        Assert.Null(durations.Mismatch(none, run));
+        Assert.Equal(strat, durations.Apply(none, 1));
+
+        // a strat whose ranges changed since no longer fits
+        Assert.Contains("experiment.csv doesn't fit", durations.Mismatch(strat.Prepend("  2,R").Prepend("# range: 1..2").ToArray(), run));
+    }
+
+    [Fact]
+    public void VariationsPlayTheSameUpToTheFirstLineThatDiffers()
+    {
+        static TasScan Scan(params string[] lines) => TasScan.Read("s.tas", string.Join("\n", lines));
+        var written = Scan("  5", "# range: 0..14", "  13,R,Z", "  20,R");
+        Assert.Equal(5, written.SameUntil(Scan("  5", "# range: 0..14", "  14,R,Z", "  20,R")));
+        Assert.Equal(5, written.SameUntil(Scan("  5", "# range: 0..14", "  0,R,Z", "  20,R")));
+        Assert.Equal(18, written.SameUntil(Scan("  5", "# range: 0..14", "  13,R,Z", "  19,R")));
+        Assert.Equal(38, written.SameUntil(written));
+    }
+
+    [Fact]
     public void PickingAValueKeepsTheOtherRangesWhenItCan()
     {
         var run = FrameCheckerRun.Parse(TwoRangeExport((13, 1), (13, 2), (14, 1), (14, 3)), out _);
-        Assert.Equal(new[] { 13, 2 }, run.ValuesOf(1));
+        Assert.Equal(new[] { 13, 2 }, run.Trials[1].Ends.Select(b => b.Value));
         // the other range's value stays when that pair worked, else the first trial that keeps the most
         Assert.Equal(2, run.Pick(new[] { 13, 1 }, 0, 14));
         Assert.Equal(2, run.Pick(new[] { 13, 2 }, 0, 14));

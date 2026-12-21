@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -22,7 +21,6 @@ public sealed class FrameCheckerKind : AnnotationKind
 public static class FrameCheckerLines
 {
     static readonly Regex Directive = new(@"^(range|until|fail|timeout)\s*:\s*(.*)$", RegexOptions.IgnoreCase);
-    static readonly Regex InputLine = new(@"^(\d+)\s*(?:,(.*))?$");
 
     /// The directive in a comment's text (after the '#'), or null.
     public static (string Name, string Value)? Parse(string comment)
@@ -45,9 +43,5 @@ public static class FrameCheckerLines
     }
 
     /// An input line's frames, or 0 for a command line.
-    public static int Frames(string target)
-    {
-        var input = InputLine.Match(target);
-        return input.Success && int.TryParse(input.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : 0;
-    }
+    public static int Frames(string target) => InputLine.Parse(target)?.Frames ?? 0;
 }

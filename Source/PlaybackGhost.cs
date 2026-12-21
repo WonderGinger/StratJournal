@@ -21,7 +21,7 @@ public struct GhostFrame
 
 /// Madeline's state on each frame of the strat being watched, recorded as it plays (fast-forwards
 /// too), so dragging along the bar can show her at any frame at once while the real seek waits for
-/// the release. Kept while the same strat, unchanged, is watched again.
+/// the release. Kept while the same strat, unchanged, and the same variation of it are watched again.
 public static class GhostFrames
 {
     static GhostFrame[] frames = Array.Empty<GhostFrame>();
@@ -32,13 +32,16 @@ public static class GhostFrames
     /// transition or cutscene.
     public static int FirstInControl { get; private set; } = -1;
 
-    public static void Begin(JournalEntry entry)
+    /// A strat plays, as written or as a variation: what was recorded of another goes, except its
+    /// first `same` frames when they play the same.
+    public static void Begin(JournalEntry entry, int? variation, int same = -1)
     {
-        string key = entry.Path + "|" + entry.Hash;
+        string key = $"{entry.Path}|{entry.Hash}|{variation}";
         if (key == strat) return;
         strat = key;
-        Array.Clear(frames);
-        lastPlayed = FirstInControl = -1;
+        if (same + 1 < frames.Length) Array.Clear(frames, same + 1, frames.Length - same - 1);
+        lastPlayed = -1;
+        if (FirstInControl > same) FirstInControl = -1;
     }
 
     /// Once a game update while watching.
