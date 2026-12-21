@@ -33,6 +33,46 @@ public sealed class FrameCheckerRun
         Blocks.Where(b => b.Variable < Columns).GroupBy(b => b.Variable).OrderBy(g => g.Key)
             .Select(g => (g.First().Start, g.First().End, g.First().Input)).ToList();
 
+    /// A trial's value on each range, in order.
+    public int[] ValuesOf(int trial) =>
+        Blocks.Where(b => b.Trial == trial && b.Variable < Columns).OrderBy(b => b.Variable).Select(b => b.Value).ToArray();
+
+    /// The trial to play with `value` on range `range`: the first one that keeps the most of the
+    /// other ranges' values in `current` (all of them, when that pair worked); null when no trial
+    /// has that value.
+    public int? Pick(IReadOnlyList<int> current, int range, int value)
+    {
+        int? best = null;
+        int bestKept = -1;
+        foreach (int trial in Blocks.Select(b => b.Trial).Distinct().OrderBy(t => t))
+        {
+            var values = ValuesOf(trial);
+            if (range >= values.Length || values[range] != value) continue;
+            int kept = 0;
+            for (int j = 0; j < values.Length; j++)
+                if (j != range && j < current.Count && values[j] == current[j]) kept++;
+            if (kept > bestKept) (best, bestKept) = (trial, kept);
+        }
+        return best;
+    }
+
+    /// Where each value of range `range` ends its line, from the trials with `current`'s values on
+    /// the ranges before it (later ranges can't move it), by value.
+    public List<(int Value, float X, float Y)> Ends(IReadOnlyList<int> current, int range)
+    {
+        var ends = new List<(int Value, float X, float Y)>();
+        foreach (var block in Blocks)
+        {
+            if (block.Variable != range || ends.Any(e => e.Value == block.Value)) continue;
+            var values = ValuesOf(block.Trial);
+            bool before = true;
+            for (int j = 0; j < range && before; j++) before = j < current.Count && values[j] == current[j];
+            if (before) ends.Add((block.Value, block.X, block.Y));
+        }
+        ends.Sort((a, b) => a.Value.CompareTo(b.Value));
+        return ends;
+    }
+
     /// Reads an export; null with an error when it isn't one.
     public static FrameCheckerRun Parse(string csv, out string error)
     {

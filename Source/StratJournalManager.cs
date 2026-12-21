@@ -68,6 +68,7 @@ public static class StratJournalManager
     public static void Initialize()
     {
         typeof(TasApi).ModInterop();
+        typeof(FrameCheckerImports).ModInterop();
     }
 
     public static void Unload()
@@ -228,6 +229,13 @@ public static class StratJournalManager
         TasScan scan;
         try { scan = TasScan.Read(entry.Path, File.ReadAllText(entry.Path)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say($"Couldn't read {entry.Path}: {e.Message}"); return false; }
+        // Restart keeps the variation being watched
+        if (Watching != entry) Variation = null;
+        if (Variation is int trial)
+        {
+            if (Varied(entry, scan.Lines, trial) is { } lines) scan = TasScan.Read(entry.Path, string.Join("\n", lines));
+            else Variation = null;
+        }
 
         bool seekable = Seeking.CanSeek(scan);
         int saveLine = seekable ? Seeking.SavePoint(scan).Line : 0;
@@ -241,6 +249,7 @@ public static class StratJournalManager
         Watching = entry;
         HasAuthorTiming = PlaybackFile.HasTiming(scan.Lines);
         PlaybackControls.Began(entry, from?.Frame, plan.AuthorSpeeds, settle: Engine.Scene is Overworld);
+        imported = default;
         Restart();
         return true;
     }
@@ -298,6 +307,7 @@ public static class StratJournalManager
         if (Watching == null) return;
         if (stopTas) TasBridge.Stop();
         Watching = null;
+        Variation = null;
         PlaybackControls.Ended();
         if (fileBefore != null) TasBridge.GiveBack(fileBefore, PlaybackPath);
         fileBefore = null;
@@ -368,6 +378,56 @@ public static class StratJournalManager
     /// Arriving at a frame by a seek isn't playing into its pause.
     public static void SkipPauseAt(int frame) => pauseDone = frame;
 
+    // ---- Frame Checker variations ------------------------------------------------------
+
+    /// The Frame Checker trial watched in place of the strat as written, or null.
+    public static int? Variation { get; private set; }
+
+    /// The lines of the strat being watched, as they play (a variation's frames, or as written);
+    /// a new array whenever they change.
+    public static string[] PlayingLines => playbackScan?.Lines;
+
+    /// The strat being watched's Frame Checker results, when it has its durations too: then each
+    /// trial can be watched.
+    public static FrameCheckerRun Variations => Watching?.Durations != null && playbackSource != null ? ResultsFor(playbackSource) : null;
+
+    /// The values the strat being watched plays on its `# range:` lines, in order.
+    public static List<int> PlayingValues()
+    {
+        var lines = playbackScan?.Lines ?? Array.Empty<string>();
+        return FrameCheckerDurations.RangeLines(lines).Select(l => l > 0 ? FrameCheckerLines.Frames(lines[l - 1].Trim()) : 0).ToList();
+    }
+
+    /// Watches the trial with `value` on range `range` that keeps the most of the other ranges'
+    /// values, playing the frame on screen again with it. False when it's already that value or
+    /// no trial has it.
+    public static bool Pick(int range, int value)
+    {
+        if (Watching == null || Variations is not { } run || !CanSeek) return false;
+        var current = PlayingValues();
+        if (range < current.Count && current[range] == value) return false;
+        if (run.Pick(current, range, value) is not int trial || Varied(Watching, playbackScan.Lines, trial) is not { } lines) return false;
+        Variation = trial;
+        playbackScan = TasScan.Read(playbackSource, string.Join("\n", lines));
+        PlaybackControls.Refresh();
+        return true;
+    }
+
+    // a strat's lines played as one of its trials, or null when its durations no longer fit
+    static string[] Varied(JournalEntry entry, string[] lines, int trial)
+    {
+        if (entry.Durations is not string path || ResultsFor(entry.Path) is not { } run) return null;
+        try
+        {
+            var durations = FrameCheckerDurations.Parse(File.ReadAllText(path), out string error);
+            string problem = error ?? durations.Mismatch(lines, run);
+            if (problem == null && durations.Trials.ContainsKey(trial)) return durations.Apply(lines, trial);
+            Logger.Warn(Tag, $"{path} doesn't fit: {problem ?? $"no trial {trial}"}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Logger.Warn(Tag, $"can't read {path}: {e.Message}"); }
+        return null;
+    }
+
     // ---- annotations -----------------------------------------------------------------
 
     // after each parse of CelesteTAS's file (a file it couldn't parse has no inputs: an empty timeline)
@@ -375,11 +435,19 @@ public static class StratJournalManager
     {
         var comments = TasBridge.Comments(out int frames, out var lineLength, out var fileLines);
         if (playback != null && playbackSource != null && string.Equals(TasBridge.FilePath, PlaybackPath, StringComparison.OrdinalIgnoreCase))
+        {
             comments = AsStrat(comments, ref lineLength);
+            // a variation's Frame Checker lines are read with its frames
+            if (Variation != null && playbackScan != null)
+            {
+                var (inner, source, lines) = (fileLines, playbackSource, playbackScan.Lines);
+                fileLines = f => SamePath(f, source) ? lines : inner(f);
+            }
+        }
         var timeline = frames == 0 ? AnnotationTimeline.Empty : AnnotationTimeline.Build(comments, frames, lineLength, fileLines, ResultsFor);
         var errors = timeline.Errors;
         foreach (var error in errors) Logger.Warn(Tag, error.ToString());
-        if (frames > 0) ShareWithFrameChecker(TasBridge.FilePath);
+        if (frames > 0) ImportIntoFrameChecker(TasBridge.FilePath);
         Timeline = timeline;
         ShowErrors(errors);
     }
@@ -432,23 +500,18 @@ public static class StratJournalManager
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    static (string Source, long Stamp, DateTime Written) shared;
+    // the export last given to Frame Checker, by its path and stamp
+    static (string Path, long Stamp) imported;
 
-    // Frame Checker's in-game import (its ImportCSV key) reads one file in the game folder, the one
-    // its export writes: the playing strat's export goes there, again only when either changes
-    static void ShareWithFrameChecker(string file)
+    // Frame Checker draws the playing strat's export (its boxes, with its overlay on, or off when
+    // the import fails): again only when the strat or its export changes, or a watch starts
+    static void ImportIntoFrameChecker(string file)
     {
-        if (ExportBeside(file, out long stamp) is not string csv || !Everest.Modules.Any(m => m.Metadata?.Name == "FrameChecker")) return;
-        string target = Path.Combine(Everest.PathGame, "FrameChecker", JournalIndex.ResultsFile);
-        if (shared.Source == csv && shared.Stamp == stamp && File.GetLastWriteTimeUtc(target) == shared.Written) return;
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(csv, target + ".tmp", true);
-            File.Move(target + ".tmp", target, true);
-            shared = (csv, stamp, File.GetLastWriteTimeUtc(target));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Logger.Warn(Tag, $"Couldn't copy {csv} for Frame Checker: {e.Message}"); }
+        if (ExportBeside(file, out long stamp) is not string csv || imported == (csv, stamp) || FrameCheckerImports.ImportCSV == null) return;
+        imported = (csv, stamp);
+        bool worked = FrameCheckerImports.ImportCSV(Path.GetFullPath(csv));
+        FrameCheckerImports.SetVisibility?.Invoke(worked);
+        if (!worked) Logger.Warn(Tag, $"Frame Checker couldn't import {csv}");
     }
 
     // in Studio and the game, once each time the mistakes change

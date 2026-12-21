@@ -68,8 +68,12 @@ public sealed class JournalEntry
     public int ResultsTrials { get; set; }
     /// Why the experiment.csv beside it can't be used.
     public string ResultsProblem { get; set; }
-    /// experiment.csv's size and time folded together, to notice a new one; 0 without one.
+    /// experiment.csv's and experiment_durations.csv's sizes and times folded together, to notice
+    /// a new one; 0 without experiment.csv.
     public long ResultsStamp { get; set; }
+    /// The path of experiment_durations.csv beside it, when it fits the strat and its results: its
+    /// trials can be watched as variations.
+    public string Durations { get; set; }
 
     // worked out in the game: the chapter as installed
     public string AreaSid { get; set; }
@@ -225,8 +229,12 @@ public static class JournalIndex
 
     public static long ResultsStamp(string stratPath)
     {
-        var csv = new FileInfo(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(stratPath) ?? "", ResultsFile));
-        return csv.Exists ? csv.LastWriteTimeUtc.Ticks ^ (csv.Length << 40) : 0;
+        string folder = System.IO.Path.GetDirectoryName(stratPath) ?? "";
+        var csv = new FileInfo(System.IO.Path.Combine(folder, ResultsFile));
+        if (!csv.Exists) return 0;
+        var durations = new FileInfo(System.IO.Path.Combine(folder, FrameCheckerDurations.FileName));
+        long stamp = csv.LastWriteTimeUtc.Ticks ^ (csv.Length << 40);
+        return durations.Exists ? stamp ^ (durations.LastWriteTimeUtc.Ticks << 1) ^ (durations.Length << 48) : stamp;
     }
 
     /// The experiment.csv beside the strat, when it fits: the folder holds only this strat, and the
@@ -242,5 +250,13 @@ public static class JournalIndex
         if (problem != null) { entry.ResultsProblem = $"{ResultsFile} doesn't fit: {problem}"; return; }
         entry.Results = System.IO.Path.Combine(folder, ResultsFile);
         entry.ResultsTrials = run.Trials;
+
+        // the durations Frame Checker writes beside the export: each trial's frames, to watch it
+        string path = System.IO.Path.Combine(folder, FrameCheckerDurations.FileName);
+        if (!File.Exists(path)) return;
+        var durations = FrameCheckerDurations.Parse(File.ReadAllText(path), out error);
+        problem = error ?? durations.Mismatch(lines, run);
+        if (problem != null) entry.Errors.Add($"{FrameCheckerDurations.FileName} doesn't fit: {problem}");
+        else entry.Durations = path;
     }
 }

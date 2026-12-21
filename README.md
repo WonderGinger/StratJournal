@@ -24,7 +24,7 @@ every annotation for reference.
 - [CelesteTAS](https://github.com/EverestAPI/CelesteTAS-EverestInterop) 3.47.0 or later, with
   Celeste Studio to write strats in
 - [SpeedrunTool](https://github.com/DemoJameson/CelesteSpeedrunTool) 3.27.2 or later
-- [Frame Checker](https://gamebanana.com/mods/703842) 0.4.1 or later, for strats that show frame windows
+- [Frame Checker](https://gamebanana.com/mods/703842) 0.5.0 or later, for strats that show frame windows
 
 ## A strat file
 
@@ -86,6 +86,7 @@ strats/4a/old-trail/c-09_second-blockless/
   4a_c-09_second-blockless.tas    the strat
   preview.png                     optional: a screenshot shown on the strat's page (or .jpg)
   experiment.csv                  optional: Frame Checker results, to place # @Check
+  experiment_durations.csv        optional: Frame Checker durations, to watch each trial
 ```
 
 - The journal reads nothing from folder or file names: a strat's `# @` lines say what it is.
@@ -240,6 +241,12 @@ how to write them. A `# @Check` above the **same input line** shows them while t
 - **When it shows:** while the input line plays, at least 30 frames. The timing options change
   that as for other annotations: `lead=20` shows it 20 frames before the line, while Frame
   Checker's boxes are already up.
+- **Watching the other values:** with `experiment_durations.csv` beside the strat too (Frame
+  Checker 0.5.0 writes it with the export), each of Frame Checker's boxes can be clicked while
+  watching. Hovering one shows which frame of the window it is ("frame 2 of 2"); clicking it plays
+  the frame on screen again as that trial played it, with the other ranges kept where that worked.
+  The values playing are filled in. Its lines must be the strat's `# range:` and `# until:` lines,
+  with the same trials as `experiment.csv`; otherwise it's a mistake.
 
 ## Checking your strat
 

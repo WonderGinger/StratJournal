@@ -132,7 +132,7 @@ public static class PlaybackControls
             Seek(to, play: false);
             return;
         }
-        UpdateMouse();
+        if (!VariationPicker.Update()) UpdateMouse();
         if (Settling) Settle();
         else Pace();
     }
@@ -206,6 +206,10 @@ public static class PlaybackControls
     /// From a frame on, playing on with the author's timing or at the viewer's speed (play at the end).
     public static void PlayFrom(int frame) => Seek(frame, play: true, author: !ViewerMode);
 
+    /// The frame on screen again from the playback file as it is now (a variation picked), playing
+    /// or paused as it was.
+    public static void Refresh() => Seek(TasBridge.Played, Playing, author: !ViewerMode);
+
     static void Seek(int frame, bool play, bool author = false)
     {
         frame = Math.Clamp(frame, 0, Math.Max(0, TasBridge.TotalFrames));
@@ -257,10 +261,7 @@ public static class PlaybackControls
     {
         var at = RealInput.MousePosition;
         if (BarShown && !Dragging && RealInput.LeftPressed && Toggle.Contains((int)at.X, (int)at.Y)) { ToggleAuthorTiming(); return; }
-        var track = Track;
-        bool over = BarShown && track.Width > 0 && at.X >= track.Left - 10 && at.X <= track.Right + 10
-            && at.Y >= track.Top - 24 && at.Y <= track.Bottom + 24;
-        if (!Dragging && over && RealInput.LeftPressed && StratJournalManager.CanSeek)
+        if (!Dragging && OverBar(at) && RealInput.LeftPressed && StratJournalManager.CanSeek)
         {
             Dragging = true;
             if (Playing) Pause();
@@ -272,6 +273,14 @@ public static class PlaybackControls
         Dragging = false;
         // scrubbing lands paused
         Seek(DragFrame, play: false);
+    }
+
+    /// Whether a point of the HUD is on the bar's track (or near enough to grab it).
+    public static bool OverBar(Vector2 at)
+    {
+        var track = Track;
+        return BarShown && track.Width > 0 && at.X >= track.Left - 10 && at.X <= track.Right + 10
+            && at.Y >= track.Top - 24 && at.Y <= track.Bottom + 24;
     }
 
     /// The frame at a point along the bar's track.

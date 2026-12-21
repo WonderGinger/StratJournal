@@ -20,6 +20,7 @@ public static class AnnotationLayers
         level.Add(new HudLayer());
         level.Add(new PlaybackGhost());
         level.Add(new PlaybackBar());
+        level.Add(new VariationPicker.Layer());
     }
 
     /// The playing TAS's timeline, when it's a strat (it has # @lines) and annotations are on.

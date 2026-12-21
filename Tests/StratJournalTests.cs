@@ -918,6 +918,71 @@ public class StratJournalTests
         }
     }
 
+    [Fact]
+    public void DurationsFitTheStratAndPlayEachTrial()
+    {
+        var run = FrameCheckerRun.Parse(Export(13, 14, "R,Z", 13, 14), out _);
+        // Strat varies line 6 (its range) and line 10 (its until); line 8's range is switched off
+        var durations = FrameCheckerDurations.Parse("TrialID,6,10\n0,13,17\n1,14,16\n", out string error);
+        Assert.Null(error);
+        Assert.Null(durations.Mismatch(Strat, run));
+        var played = durations.Apply(Strat, 1);
+        Assert.Equal(("  14,R,Z", "  16,R"), (played[5], played[9]));
+        Assert.Equal(Strat.Where((_, i) => i != 5 && i != 9), played.Where((_, i) => i != 5 && i != 9));
+
+        Assert.Contains("aren't the strat's range and until lines (6, 10)", FrameCheckerDurations.Parse("TrialID,7,10\n0,13,17\n1,14,16", out _).Mismatch(Strat, run));
+        Assert.Contains("it has 1 trials, experiment.csv has 2", FrameCheckerDurations.Parse("TrialID,6,10\n0,13,17", out _).Mismatch(Strat, run));
+        Assert.Equal("trial 0 has 14 frames on line 6, experiment.csv has 13", FrameCheckerDurations.Parse("TrialID,6,10\n0,14,17\n1,13,16", out _).Mismatch(Strat, run));
+        Assert.Null(FrameCheckerDurations.Parse("TrialID,6,10\n0,13", out error));
+        Assert.Equal("row 2 isn't a trial", error);
+        Assert.Null(FrameCheckerDurations.Parse("# FrameChecker Export", out error));
+        Assert.Equal("not a Frame Checker durations file", error);
+    }
+
+    [Fact]
+    public void AStratWithDurationsBesideItHasVariations()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "wm-journal-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(root, "blockless"), strat = Path.Combine(folder, "strat.tas"), durations = Path.Combine(folder, FrameCheckerDurations.FileName);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllLines(strat, Strat);
+            File.WriteAllText(Path.Combine(folder, "experiment.csv"), Export(13, 14, "R,Z", 13, 14));
+            File.WriteAllText(durations, "TrialID,6,10\n0,13,17\n1,14,16\n");
+            var entries = JournalCache.Refresh(new[] { (root, "") }, new(), out _, out _);
+            Assert.Equal(durations, Assert.Single(entries).Durations);
+
+            // a changed durations file is noticed without the strat changing, and one that doesn't fit is a mistake
+            var cache = entries.ToDictionary(x => x.Path, StringComparer.OrdinalIgnoreCase);
+            File.WriteAllText(durations, "TrialID,6,9\n0,13,17\n1,14,16\n");
+            var again = JournalCache.Refresh(new[] { (root, "") }, cache, out bool changed, out _);
+            Assert.True(changed);
+            Assert.Null(again[0].Durations);
+            Assert.Contains(again[0].Errors, e => e.StartsWith("experiment_durations.csv doesn't fit: its lines (6, 9)"));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void PickingAValueKeepsTheOtherRangesWhenItCan()
+    {
+        var run = FrameCheckerRun.Parse(TwoRangeExport((13, 1), (13, 2), (14, 1), (14, 3)), out _);
+        Assert.Equal(new[] { 13, 2 }, run.ValuesOf(1));
+        // the other range's value stays when that pair worked, else the first trial that keeps the most
+        Assert.Equal(2, run.Pick(new[] { 13, 1 }, 0, 14));
+        Assert.Equal(2, run.Pick(new[] { 13, 2 }, 0, 14));
+        Assert.Equal(1, run.Pick(new[] { 13, 1 }, 1, 2));
+        Assert.Equal(3, run.Pick(new[] { 13, 1 }, 1, 3));
+        Assert.Null(run.Pick(new[] { 13, 1 }, 1, 4));
+
+        // a range's ends: one per value, from trials with the values before it
+        Assert.Equal(new[] { (13, 8229f, -3463f), (14, 8230f, -3463f) }, run.Ends(new[] { 13, 1 }, 0));
+        Assert.Equal(new[] { (1, 8355f, -3415f), (3, 8357f, -3415f) }, run.Ends(new[] { 14, 1 }, 1));
+    }
 
     // an export that varied two lines (R,Z 13..14 and R,D 1..3), one trial per pair of values
     static string TwoRangeExport(params (int RZ, int RD)[] trials) =>

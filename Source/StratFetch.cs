@@ -74,6 +74,8 @@ public static class StratFetch
         if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps) return ("redirected away from HTTPS", false);
         if (response.Content.Headers.ContentLength > JournalFetch.MaxBytes) return ("the release is too big", false);
         string zip = release + ".zip";
+        // the saves folder has none of the journal's files yet on a first start
+        Directory.CreateDirectory(Path.GetDirectoryName(zip)!);
         try
         {
             await using (var file = File.Create(zip))
