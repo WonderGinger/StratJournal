@@ -1,0 +1,6 @@
+- Name: StratJournalInGame
+  Version: 1.0.0
+  DLL: bin/InGame.dll
+  Dependencies:
+    - Name: StratJournal
+      Version: 0.2.0

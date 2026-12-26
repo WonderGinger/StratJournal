@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Watches strats in the real game, pressing the viewer's own keys, and checks what plays (InGameCheck.cs).
+    For changes to playback, CelesteTAS updates and releases; it takes a minute or two:
+
+      dotnet build Tests/InGame -t:Check -p:Game=<a copy of the game> -p:Strats=<a clone of StratJournal-Strats>
+
+    The copy needs Everest, CelesteTAS, SpeedrunTool and Frame Checker. This puts the mod and the check
+    in it and runs it, so it can't be the game this folder is in. The strats are only read.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Celeste.Mod.StratJournal.InGame</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <CelestePrefix Condition="'$(CelestePrefix)' == ''">..\..\..\..</CelestePrefix>
+    <ModDll>..\..\Source\obj\Release\net8.0\StratJournal.dll</ModDll>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <Reference Private="false" />
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <Reference Include="$(CelestePrefix)\Celeste.dll" />
+    <Reference Include="$(CelestePrefix)\MMHOOK_Celeste.dll" />
+    <Reference Include="$(CelestePrefix)\FNA.dll" />
+    <Reference Include="$(CelestePrefix)\MonoMod.RuntimeDetour.dll" />
+    <Reference Include="$(CelestePrefix)\MonoMod.Utils.dll" />
+    <Reference Include="$(ModDll)" />
+  </ItemGroup>
+
+  <Target Name="CompileMod" BeforeTargets="ResolveAssemblyReferences">
+    <MSBuild Projects="..\..\Source\StratJournal.csproj" Targets="Restore" Properties="Configuration=Release;Restoring=true" />
+    <MSBuild Projects="..\..\Source\StratJournal.csproj" Targets="PrepareResources;Compile" Properties="Configuration=Release" />
+  </Target>
+
+  <Target Name="Check" DependsOnTargets="Build">
+    <PropertyGroup>
+      <Results>$(Game)\in-game-check.txt</Results>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(Strats)\strats')" Text="Give a clone of the strats repository: -p:Strats=folder" />
+    <Error Condition="!Exists('$(Game)\Celeste.dll')" Text="Give a copy of the game: -p:Game=folder" />
+    <Error Condition="'$([System.IO.Path]::GetFullPath($(Game)))' == '$([System.IO.Path]::GetFullPath($(MSBuildProjectDirectory)\$(CelestePrefix)))'" Text="Not the game this folder is in: the check overwrites its Strat Journal and plays by itself" />
+    <ItemGroup>
+      <ModText Include="..\..\Dialog\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="$(ModDll);$([System.IO.Path]::ChangeExtension($(ModDll), '.pdb'))" DestinationFolder="$(Game)\Mods\StratJournal\bin" />
+    <Copy SourceFiles="..\..\everest.yaml" DestinationFolder="$(Game)\Mods\StratJournal" />
+    <Copy SourceFiles="@(ModText)" DestinationFolder="$(Game)\Mods\StratJournal\Dialog" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(Game)\Mods\StratJournalInGame\bin" />
+    <Copy SourceFiles="everest.yaml" DestinationFolder="$(Game)\Mods\StratJournalInGame" />
+    <Delete Files="$(Results)" />
+    <Exec Command="dotnet Celeste.dll --disable-splash" WorkingDirectory="$(Game)" EnvironmentVariables="STRATJOURNAL_CHECK=$(Results);STRATJOURNAL_STRATS=$(Strats)" Timeout="240000" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low" ContinueOnError="true" />
+    <Error Condition="!Exists('$(Results)')" Text="The game ended before the check began; see $(Game)\log.txt" />
+    <ReadLinesFromFile File="$(Results)">
+      <Output TaskParameter="Lines" ItemName="Result" />
+    </ReadLinesFromFile>
+    <Message Importance="high" Text="@(Result, '%0A')" />
+    <PropertyGroup>
+      <Said>@(Result)</Said>
+    </PropertyGroup>
+    <Error Condition="!$(Said.Contains('all passed'))" Text="The in-game check didn't pass" />
+  </Target>
+</Project>

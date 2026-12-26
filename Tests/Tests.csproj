@@ -18,6 +18,8 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.0.1" />
   </ItemGroup>
   <ItemGroup>
+    <!-- its own project, run in the game -->
+    <Compile Remove="InGame\**" />
     <Compile Include="..\Source\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
     <Compile Include="..\Checker\*.cs" Exclude="..\Checker\Program.cs" Link="Checker\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\Checker\base-game.json" LogicalName="base-game.json" />
