@@ -37,8 +37,9 @@ public sealed record PlaybackPlan
 /// The one file Watch plays, like Frame Checker's experiment.tas, so Studio can keep it open: the
 /// strat's lines with breakpoints added (see PlaybackPlan), relative Read paths made absolute,
 /// timing commands (`RealTime:` and the like) left out.
-/// StratLines maps its lines back to the strat's, so mistakes and annotations are the strat's.
-public sealed record PlaybackFile(List<string> Lines, int[] StratLines)
+/// AsStrat reads CelesteTAS's parse of it as the strat's, so mistakes and annotations are the
+/// strat's.
+public sealed class PlaybackFile
 {
     /// Speeds from this up fast-forward, which hides annotations.
     public const float FastSpeed = 5f;
@@ -47,13 +48,50 @@ public sealed record PlaybackFile(List<string> Lines, int[] StratLines)
     // CelesteTAS's timing commands: a file with one isn't a draft
     static readonly Regex TimeCommand = new(@"^(Midway)?(File|Chapter|Real)Time\b", RegexOptions.IgnoreCase);
 
-    /// The strat line (from 1) of a line of this file (from 1), or 0 for a line added here.
-    public int StratLine(int line) => line >= 1 && line <= StratLines.Length ? StratLines[line - 1] : 0;
+    /// The strat it plays, by its path.
+    public string Strat { get; }
+    /// The strat's lines as they play: as written when it was built, or a variation's.
+    public TasScan Scan { get; }
+    public IReadOnlyList<string> Lines { get; }
 
-    public static PlaybackFile Build(IReadOnlyList<string> lines, string folder, PlaybackPlan plan)
+    readonly string path;
+    // the strat line (from 1) of each line, or 0 for a line added here
+    readonly int[] stratLines;
+    // the input line cut at a seek's target: its first frame and all its frames, or (-1, 0)
+    readonly (int Frame, int Frames) cut;
+
+    PlaybackFile(string strat, TasScan scan, string path, List<string> lines, int[] stratLines, (int, int) cut) =>
+        (Strat, Scan, this.path, Lines, this.stratLines, this.cut) = (strat, scan, path, lines, stratLines, cut);
+
+    /// The strat line (from 1) of a line of this file (from 1), or 0 for a line added here.
+    public int StratLine(int line) => line >= 1 && line <= stratLines.Length ? stratLines[line - 1] : 0;
+
+    /// CelesteTAS's parse of this file as one of the strat: comments at the strat's lines (those of
+    /// files it Reads as they are), a cut input line at its whole length, and the strat's lines as
+    /// they play, whatever its file holds by now.
+    public TasParse AsStrat(TasParse parse)
     {
-        var output = new List<string>(lines.Count + 4);
-        var map = new List<int>(lines.Count + 4);
+        var comments = new List<TasComment>(parse.Comments.Count);
+        foreach (var c in parse.Comments)
+        {
+            if (!Same(c.File, path)) comments.Add(c);
+            else if (StratLine(c.Line) is > 0 and var line) comments.Add(c with { File = Strat, Line = line });
+        }
+        return new TasParse(comments, parse.Frames,
+            frame => frame == cut.Frame ? cut.Frames : parse.LineLength(frame),
+            file => Same(file, Strat) ? Scan.Lines : parse.FileLines(file));
+    }
+
+    static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    /// The playback file at `path` for a strat, from its scan (or a variation's).
+    public static PlaybackFile Build(string strat, TasScan scan, string path, PlaybackPlan plan)
+    {
+        var lines = scan.Lines;
+        string folder = Path.GetDirectoryName(Path.GetFullPath(strat));
+        var cut = (-1, 0);
+        var output = new List<string>(lines.Length + 4);
+        var map = new List<int>(lines.Length + 4);
         void Add(string line, int strat) { output.Add(line); map.Add(strat); }
 
         // the speed in force, and the one of the frames above the current line (Speed lines just
@@ -64,7 +102,7 @@ public sealed record PlaybackFile(List<string> Lines, int[] StratLines)
         // with the author's speeds after it, the target is a forced stop: otherwise only the last
         // breakpoint stops, and the speeds above it would slow the fast-forward
         string stop = plan.AuthorSpeeds ? "***!" : "***";
-        for (int i = 0; i < lines.Count; i++)
+        for (int i = 0; i < lines.Length; i++)
         {
             int number = i + 1;
             if (number == plan.SaveLine)
@@ -100,16 +138,18 @@ public sealed record PlaybackFile(List<string> Lines, int[] StratLines)
                 Add(before, number);
                 Add(stop, 0);
                 Add(after, number);
+                foreach (var input in scan.InputLines)
+                    if (input.Line == number) cut = (input.Frame, input.Frames);
             }
             // with a timing command CelesteTAS ends the run at the file's end instead of pausing
-            // there, and writes the time into this copy
+            // there, and writes the time into this file
             else if (TimeCommand.IsMatch(trimmed)) Add("", number);
             else Add(Line(lines[i], folder), number);
             if (trimmed.Length > 0 && trimmed[0] != '#' && !trimmed.StartsWith("***")) above = speed;
         }
-        if (seeking && plan.TargetLine > lines.Count) Add("***", 0);
+        if (seeking && plan.TargetLine > lines.Length) Add("***", 0);
         else if (plan.AuthorSpeeds && breakpoints) Add(Breakpoint(speed), 0);
-        return new PlaybackFile(output, map.ToArray());
+        return new PlaybackFile(strat, scan, path, output, map.ToArray(), cut);
     }
 
     /// An input line cut `offset` frames in, when it has more frames than that.

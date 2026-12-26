@@ -10,6 +10,11 @@ namespace Celeste.Mod.StratJournal;
 /// it is, and its text after the '#'.
 public readonly record struct TasComment(int Frame, string File, int Line, string Text);
 
+/// A parse of a TAS: its comments in file order, its frames, the frames of the input line that
+/// starts on a frame (0 for none), and the lines of a file it reads (null when it can't be read).
+public sealed record TasParse(IReadOnlyList<TasComment> Comments, int Frames, Func<int, int> LineLength,
+    Func<string, IReadOnlyList<string>> FileLines);
+
 /// `# @Section, name`: titles the part of the strat from its frame to the next section. (CelesteTAS
 /// labels aren't used for this: commented-out commands such as `#Invoke …` are labels too.)
 public readonly record struct Section(int Frame, string Name, int Line);
@@ -66,13 +71,11 @@ public sealed class AnnotationTimeline
     /// Longer pauses are surely a typo.
     public const float MaxPause = 60f;
 
-    /// Reads the annotations among a TAS's comments, in file order. lineLength gives the frames of
-    /// the input line that starts on a frame (for for=line). fileLines gives a file's lines, to find
-    /// the line each Frame Checker directive applies to; without it they're skipped. results gives
-    /// the Frame Checker export that belongs to a file, or null, to place `# @Check`s by.
-    public static AnnotationTimeline Build(IEnumerable<TasComment> comments, int totalFrames, Func<int, int> lineLength,
-        Func<string, IReadOnlyList<string>> fileLines = null, Func<string, FrameCheckerRun> results = null)
+    /// Reads the annotations among a TAS's comments. results gives the Frame Checker export that
+    /// belongs to a file, or null, to place `# @Check`s by.
+    public static AnnotationTimeline Build(TasParse parse, Func<string, FrameCheckerRun> results = null)
     {
+        var (comments, totalFrames, lineLength, fileLines) = parse;
         var read = new List<Annotation>();
         var errors = new List<AnnotationError>();
         var sections = new List<Section>();
@@ -92,7 +95,7 @@ public sealed class AnnotationTimeline
             if (line == null)
             {
                 marks.Add(c);
-                if (fileLines != null && FrameCheckerLines.Parse(c.Text) is { } directive
+                if (FrameCheckerLines.Parse(c.Text) is { } directive
                     && fileLines(c.File) is { } lines && FrameCheckerLines.Target(lines, c.Line) is { } target)
                 {
                     var key = (c.File, target.Line);
@@ -113,7 +116,7 @@ public sealed class AnnotationTimeline
                         && !AnnotationKinds.Timing.Contains(k, StringComparer.OrdinalIgnoreCase)) is string other)
                     errors.Add(new AnnotationError(c.File, c.Line, $"Check has no option \"{other}\" (there's side, for, until and lead)"));
                 else if (side == null) errors.Add(new AnnotationError(c.File, c.Line, lineErrors[0]));
-                else if (fileLines?.Invoke(c.File) is { } lines && FrameCheckerLines.Target(lines, c.Line) is { } target)
+                else if (fileLines(c.File) is { } lines && FrameCheckerLines.Target(lines, c.Line) is { } target)
                     shown[(c.File, target.Line)] = (c, line, side.Value);
                 continue;
             }

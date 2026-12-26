@@ -216,9 +216,8 @@ public static class JournalIndex
             entry.Errors.Add($"line {stratLine}: say which checkpoint it's in with # @Checkpoint, name");
 
         // with Read or Repeat the frames here are incomplete: check only what doesn't depend on them
-        var timeline = scan.HasIncludes
-            ? AnnotationTimeline.Build(scan.Comments, int.MaxValue, f => Math.Max(1, scan.LineLength(f)), _ => scan.Lines)
-            : AnnotationTimeline.Build(scan.Comments, scan.TotalFrames, scan.LineLength, _ => scan.Lines);
+        var timeline = AnnotationTimeline.Build(scan.HasIncludes
+            ? scan.Parse with { Frames = int.MaxValue, LineLength = f => Math.Max(1, scan.LineLength(f)) } : scan.Parse);
         entry.Annotations = timeline.Annotations.Count;
         entry.WantsResults = timeline.RangeWithoutResults;
         entry.Sections.AddRange(timeline.Sections);

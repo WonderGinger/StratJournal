@@ -44,6 +44,9 @@ public sealed class TasScan
     /// The frame the file's first savestate breakpoint (`***S`) stops at, or null when it has none.
     public int? SaveStateFrame { get; private set; }
 
+    /// This scan as a parse of its one file.
+    public TasParse Parse => new(Comments, TotalFrames, LineLength, _ => Lines);
+
     public int LineLength(int frame) => LineLengths.GetValueOrDefault(frame);
 
     /// The frames played before this scan and another of the same strat (a variation) first differ.

@@ -65,15 +65,10 @@ public static class TasBridge
     /// How many parses TakeParsed has seen, to tell a file read again from one not yet read.
     public static int Parses => CelesteTas.Parses;
 
-    /// CelesteTAS's current file: its comments (a list reused by the next call), its frame count,
-    /// the frames of the input line that starts on a frame, and its files' lines (read once each,
-    /// for Frame Checker directives; CelesteTAS keeps no line for a 0-frame input).
-    public static IReadOnlyList<TasComment> Comments(out int frames, out Func<int, int> lineLength, out Func<string, IReadOnlyList<string>> fileLines)
-    {
-        if (Works) return CelesteTas.Comments(out frames, out lineLength, out fileLines);
-        (frames, lineLength, fileLines) = (0, _ => 0, _ => null);
-        return Array.Empty<TasComment>();
-    }
+    /// CelesteTAS's parse of its current file, good until the next one: the comments are a list
+    /// reused by the next call. Files' lines are read once each, for Frame Checker directives
+    /// (CelesteTAS keeps no line for a 0-frame input).
+    public static TasParse Parse() => Works ? CelesteTas.Parse() : new TasParse(Array.Empty<TasComment>(), 0, _ => 0, _ => null);
 
     /// Makes a file CelesteTAS's file and plays it from its start. It's read again even when it's
     /// already the file, since the playback file keeps its path while its content changes.
@@ -126,25 +121,23 @@ public static class TasBridge
 
         public static int Parses { get; private set; }
 
-        public static IReadOnlyList<TasComment> Comments(out int frames, out Func<int, int> lineLength, out Func<string, IReadOnlyList<string>> fileLines)
+        public static TasParse Parse()
         {
             var read = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-            fileLines = file =>
+            string[] FileLines(string file)
             {
                 if (read.TryGetValue(file, out var lines)) return lines;
                 try { lines = File.ReadAllLines(file); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { lines = null; }
                 return read[file] = lines;
-            };
+            }
             var controller = TasManager.Controller;
             comments.Clear();
             foreach (var frame in controller.Comments)
                 foreach (var c in frame.Value)
                     comments.Add(new TasComment(frame.Key, c.FilePath, c.FileLine, c.Text));
             var inputs = controller.Inputs;
-            frames = inputs.Count;
-            lineLength = f => f >= 0 && f < inputs.Count ? inputs[f].Frames : 0;
-            return comments;
+            return new TasParse(comments, inputs.Count, f => f >= 0 && f < inputs.Count ? inputs[f].Frames : 0, FileLines);
         }
 
         public static void Play(string path)

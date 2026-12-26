@@ -40,13 +40,8 @@ public static class StratJournalManager
     /// The strat being watched, or null.
     public static JournalEntry Watching { get; private set; }
 
-    // the strat last copied into the playback file, its scan (for seeking), the playback file's
-    // lines mapped to the strat's, and the input line a seek split (its first frame and all its
-    // frames, so for=line and Frame Checker lines still see the whole line)
-    static string playbackSource;
-    static TasScan playbackScan;
+    // the playback file as last written, kept after watching: Studio may play it again
     static PlaybackFile playback;
-    static (int Frame, int Frames) split = (-1, 0);
     // CelesteTAS's file before watching, given back after: Studio sends its file only when it
     // connects or opens one, so its play key would keep playing the strat
     static string fileBefore;
@@ -264,17 +259,17 @@ public static class StratJournalManager
     /// a variation's). False when it can't (a strat with Read, Repeat or Play).
     public static bool SeekTo(TasScan scan, int played, bool author = false)
     {
-        if (Watching == null || playbackSource == null || !Seeking.CanSeek(scan)) return false;
-        if (!WritePlayback(playbackSource, scan, Seeking.Plan(scan, played, author))) return false;
+        if (Watching == null || playback == null || !Seeking.CanSeek(scan)) return false;
+        if (!WritePlayback(playback.Strat, scan, Seeking.Plan(scan, played, author))) return false;
         Restart();
         return true;
     }
 
     /// Where a play from the end starts: where the strat proper starts, the author's first
     /// `***S`, else the first frame Madeline was in control, else the start.
-    public static int StartFrame => playbackScan?.SaveStateFrame ?? Math.Max(0, GhostFrames.FirstInControl);
+    public static int StartFrame => playback?.Scan.SaveStateFrame ?? Math.Max(0, GhostFrames.FirstInControl);
 
-    public static bool CanSeek => playbackScan != null && Seeking.CanSeek(playbackScan);
+    public static bool CanSeek => playback != null && Seeking.CanSeek(playback.Scan);
 
     /// Whether the strat being watched has `# @Speed` or `# @Pause` lines (the bar's toggle).
     public static bool HasAuthorTiming { get; private set; }
@@ -283,13 +278,11 @@ public static class StratJournalManager
     {
         try
         {
-            var file = PlaybackFile.Build(scan.Lines, Path.GetDirectoryName(Path.GetFullPath(strat)), plan);
+            var file = PlaybackFile.Build(strat, scan, PlaybackPath, plan);
             Directory.CreateDirectory(Path.GetDirectoryName(PlaybackPath)!);
             File.WriteAllLines(PlaybackPath + ".tmp", file.Lines);
             File.Move(PlaybackPath + ".tmp", PlaybackPath, true);
-            (playbackSource, playbackScan, playback) = (strat, scan, file);
-            split = plan.TargetOffset > 0 && plan.TargetLine > 0 && scan.InputLines.FirstOrDefault(l => l.Line == plan.TargetLine) is { Frames: > 0 } line
-                ? (line.Frame, line.Frames) : (-1, 0);
+            playback = file;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -351,7 +344,7 @@ public static class StratJournalManager
         // only toasts about it (how to stop it pausing) when it was running
         if (TasBridge.Playing && !TasBridge.FastForwarding && TasBridge.TotalFrames > 0 && TasBridge.Played == TasBridge.TotalFrames - 1)
             TasBridge.Advance();
-        // CelesteTAS pauses at the end of a draft (as the playback copy is), so a run that stops was
+        // CelesteTAS pauses at the end of a draft (as the playback file is), so a run that stops was
         // stopped, or never started
         if (TasBridge.Running) sawRunning = true;
         else if (sawRunning || ++startFrames > StartTimeout) StopWatching(stopTas: false);
@@ -408,18 +401,18 @@ public static class StratJournalManager
 
     /// The strat being watched, as it plays (a variation's frames, or as written); a new scan
     /// whenever its lines change.
-    public static TasScan PlayingScan => playbackScan;
+    public static TasScan PlayingScan => playback?.Scan;
 
     /// The strat being watched's Frame Checker results, when it has its durations too: then each
     /// trial can be watched. Looked up when a watch starts and after each parse.
     public static FrameCheckerRun Variations { get; private set; }
 
-    static void FindVariations() => Variations = Watching?.Durations != null ? ResultsFor(playbackSource) : null;
+    static void FindVariations() => Variations = Watching?.Durations != null ? ResultsFor(playback?.Strat) : null;
 
     /// The values the strat being watched plays on its `# range:` lines, in order.
     public static List<int> PlayingValues()
     {
-        var lines = playbackScan?.Lines ?? Array.Empty<string>();
+        var lines = playback?.Scan.Lines ?? Array.Empty<string>();
         return FrameCheckerDurations.RangeLines(lines).Select(l => l > 0 ? FrameCheckerLines.Frames(lines[l - 1].Trim()) : 0).ToList();
     }
 
@@ -431,9 +424,9 @@ public static class StratJournalManager
         if (Watching == null || Variations is not { } run || !CanSeek) return false;
         var current = PlayingValues();
         if (range < current.Count && current[range] == value) return false;
-        if (run.Pick(current, range, value) is not int trial || Varied(Watching, playbackScan.Lines, trial) is not { } lines) return false;
-        var scan = TasScan.Read(playbackSource, string.Join("\n", lines));
-        int same = playbackScan.SameUntil(scan);
+        if (run.Pick(current, range, value) is not int trial || Varied(Watching, playback.Scan.Lines, trial) is not { } lines) return false;
+        var scan = TasScan.Read(playback.Strat, string.Join("\n", lines));
+        int same = playback.Scan.SameUntil(scan);
         if (!PlaybackControls.Refresh(scan)) return false;
         Variation = trial;
         GhostFrames.Begin(Watching, trial, same);
@@ -460,48 +453,19 @@ public static class StratJournalManager
     // after each parse of CelesteTAS's file (a file it couldn't parse has no inputs: an empty timeline)
     static void RebuildTimeline()
     {
-        var comments = TasBridge.Comments(out int frames, out var lineLength, out var fileLines);
-        if (playback != null && playbackSource != null && string.Equals(TasBridge.FilePath, PlaybackPath, StringComparison.OrdinalIgnoreCase))
+        var parse = TasBridge.Parse();
+        if (playback != null && string.Equals(TasBridge.FilePath, PlaybackPath, StringComparison.OrdinalIgnoreCase))
         {
             FindVariations();
-            comments = AsStrat(comments, ref lineLength);
-            // a variation's Frame Checker lines are read with its frames
-            if (Variation != null && playbackScan != null)
-            {
-                var (inner, source, lines) = (fileLines, playbackSource, playbackScan.Lines);
-                fileLines = f => SamePath(f, source) ? lines : inner(f);
-            }
+            parse = playback.AsStrat(parse);
         }
-        var timeline = frames == 0 ? AnnotationTimeline.Empty : AnnotationTimeline.Build(comments, frames, lineLength, fileLines, ResultsFor);
+        var timeline = parse.Frames == 0 ? AnnotationTimeline.Empty : AnnotationTimeline.Build(parse, ResultsFor);
         var errors = timeline.Errors;
         foreach (var error in errors) Logger.Warn(Tag, error.ToString());
-        if (frames > 0) ImportIntoFrameChecker(TasBridge.FilePath);
+        if (parse.Frames > 0) ImportIntoFrameChecker(TasBridge.FilePath);
         Timeline = timeline;
         ShowErrors(errors);
     }
-
-    // the playback file's comments as the strat's (its file and lines, without the breakpoints added
-    // there), so mistakes name the strat's lines and Frame Checker lines are read from it; a line a
-    // seek split keeps its whole length
-    static List<TasComment> AsStrat(IReadOnlyList<TasComment> comments, ref Func<int, int> lineLength)
-    {
-        stratComments.Clear();
-        foreach (var c in comments)
-        {
-            if (!string.Equals(c.File, PlaybackPath, StringComparison.OrdinalIgnoreCase)) { stratComments.Add(c); continue; }
-            int line = playback.StratLine(c.Line);
-            if (line > 0) stratComments.Add(new TasComment(c.Frame, playbackSource, line, c.Text));
-        }
-        if (split.Frame >= 0)
-        {
-            var inner = lineLength;
-            var (frame, length) = split;
-            lineLength = f => f == frame ? length : inner(f);
-        }
-        return stratComments;
-    }
-
-    static readonly List<TasComment> stratComments = new();
 
     // the Frame Checker export beside a file (or the strat the playback file plays), whether or
     // not the journal is loaded: a strat run from Studio has it too
@@ -521,7 +485,7 @@ public static class StratJournalManager
     static string ExportBeside(string file, out long stamp)
     {
         stamp = 0;
-        string strat = string.Equals(file, PlaybackPath, StringComparison.OrdinalIgnoreCase) ? playbackSource : file;
+        string strat = string.Equals(file, PlaybackPath, StringComparison.OrdinalIgnoreCase) ? playback?.Strat : file;
         if (strat == null || (stamp = JournalIndex.ResultsStamp(strat)) == 0) return null;
         string folder = Path.GetDirectoryName(strat) ?? "";
         try { return Directory.GetFiles(folder, "*.tas").Length == 1 ? Path.Combine(folder, JournalIndex.ResultsFile) : null; }

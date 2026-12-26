@@ -22,7 +22,7 @@ public class StratJournalTests
     static AnnotationTimeline Timeline(params string[] lines)
     {
         var scan = TasScan.Read("strat.tas", string.Join("\n", lines));
-        return AnnotationTimeline.Build(scan.Comments, scan.TotalFrames, scan.LineLength, _ => scan.Lines);
+        return AnnotationTimeline.Build(scan.Parse);
     }
 
     [Fact]
@@ -693,23 +693,33 @@ public class StratJournalTests
         }
     }
 
+    static readonly string StratPath = Path.Combine(Path.GetTempPath(), "strats", "strat.tas");
+    const string PlaybackPath = "playback.tas";
+
+    static PlaybackFile Playback(string[] strat, PlaybackPlan plan) =>
+        PlaybackFile.Build(StratPath, TasScan.Read(StratPath, string.Join("\n", strat)), PlaybackPath, plan);
+
+    // a playback file as CelesteTAS would parse it, when the strat's file has `onDisk`
+    static TasParse Parse(PlaybackFile file, string[] onDisk) =>
+        TasScan.Read(PlaybackPath, string.Join("\n", file.Lines)).Parse with { FileLines = f => f == StratPath ? onDisk : null };
+
     [Fact]
     public void PlaybackFileKeepsLinesBlanksBreakpointsAndFixesReads()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "strats");
+        string folder = Path.GetDirectoryName(StratPath)!;
         string[] strat = { "console load 4 1 2", "   1", "***S", "Read, setup, Start", "Read C:/abs/x", "#@ Section, Jump", "   5,R" };
-        var file = PlaybackFile.Build(strat, folder, PlaybackPlan.FromStart(0));
+        var file = Playback(strat, PlaybackPlan.FromStart(0));
         // the strat's breakpoint fast-forwards there, without its savestate; one at the end plays
         // on to the end
         Assert.Equal(strat.Length + 1, file.Lines.Count);
         Assert.Equal("***", file.Lines[2]);
-        Assert.Equal("***0.5", PlaybackFile.Build(new[] { "***S0.5", "   5,R" }, folder, PlaybackPlan.FromStart(0)).Lines[0]);
+        Assert.Equal("***0.5", Playback(new[] { "***S0.5", "   5,R" }, PlaybackPlan.FromStart(0)).Lines[0]);
         Assert.Equal("***1", file.Lines[^1]);
-        Assert.Equal("***0.5", PlaybackFile.Build(new[] { "  ***!0.5", "   5,R" }, folder, PlaybackPlan.FromStart(0)).Lines[0]);
+        Assert.Equal("***0.5", Playback(new[] { "  ***!0.5", "   5,R" }, PlaybackPlan.FromStart(0)).Lines[0]);
         // timing commands go, so the copy stays a draft that pauses at its end
-        var timed = PlaybackFile.Build(new[] { "   5,R", "RealTime: 0:00.085(5)", "midwaychaptertime:", "#ChapterTime: x", "TimeTravel" }, folder, PlaybackPlan.FromStart(0));
+        var timed = Playback(new[] { "   5,R", "RealTime: 0:00.085(5)", "midwaychaptertime:", "#ChapterTime: x", "TimeTravel" }, PlaybackPlan.FromStart(0));
         Assert.Equal(new[] { "   5,R", "", "", "#ChapterTime: x", "TimeTravel" }, timed.Lines);
-        Assert.Equal(new[] { 1, 2, 3, 4, 5 }, timed.StratLines);
+        Assert.Equal(new[] { 1, 2, 3, 4, 5 }, Enumerable.Range(1, 5).Select(timed.StratLine));
         Assert.Equal($"Read, \"{Path.Combine(folder, "setup").Replace('\\', '/')}\", Start", file.Lines[3]);
         Assert.Equal("Read C:/abs/x", file.Lines[4]);
         // line for line, the added end mapped to no strat line
@@ -733,7 +743,7 @@ public class StratJournalTests
         Assert.Equal((strat.Length + 1, 0), Seeking.Locate(scan, 62));
 
         // into a line: it's split there; the author's Speed and breakpoint go
-        var file = PlaybackFile.Build(strat, "", Seeking.Plan(scan, 40));
+        var file = Playback(strat, Seeking.Plan(scan, 40));
         Assert.Equal(new[] { "console load 4 1 2", "   1", "  36", "", "#@ Text, wall", "***S", "  3,R,Z", "***", "  10,R,Z", "", "#@ Section, Jump", "   2,R,J", "  10,R" }, file.Lines);
         Assert.Equal(6, file.StratLine(7));
         Assert.Equal(0, file.StratLine(8));
@@ -741,25 +751,25 @@ public class StratJournalTests
         Assert.Equal(8, file.StratLine(11));
 
         // to the start of a line, and to the end
-        Assert.Equal(new[] { "***", "   2,R,J" }, PlaybackFile.Build(strat, "", Seeking.Plan(scan, 50)).Lines.Skip(9).Take(2));
-        Assert.Equal("***", PlaybackFile.Build(strat, "", Seeking.Plan(scan, 62)).Lines[^1]);
+        Assert.Equal(new[] { "***", "   2,R,J" }, Playback(strat, Seeking.Plan(scan, 50)).Lines.Skip(9).Take(2));
+        Assert.Equal("***", Playback(strat, Seeking.Plan(scan, 62)).Lines[^1]);
 
         // above the savestate, CelesteTAS mustn't load it, but keeps it for later
-        var early = PlaybackFile.Build(strat, "", Seeking.Plan(scan, 10));
+        var early = Playback(strat, Seeking.Plan(scan, 10));
         Assert.Equal(new[] { "console load 4 1 2", "   1", "  9", "***", "  27" }, early.Lines.Take(5));
         Assert.Contains("#***S", early.Lines);
         // at the savestate's own frame too: two breakpoints on one frame are one in CelesteTAS, and
         // a loaded state is already past its own
-        var atSave = PlaybackFile.Build(strat, "", Seeking.Plan(scan, 37, authorSpeeds: true));
+        var atSave = Playback(strat, Seeking.Plan(scan, 37, authorSpeeds: true));
         Assert.Equal(new[] { "#***S1", "***!", "  13,R,Z" }, atSave.Lines.Skip(5).Take(3));
 
         // from the start: the savestate breakpoint carries the speed of the frames above it (not
         // the Speed line's just above it), so the setup isn't fast-forwarded or slowed
-        var start = PlaybackFile.Build(strat, "", PlaybackPlan.FromStart(Seeking.SavePoint(scan).Line));
+        var start = Playback(strat, PlaybackPlan.FromStart(Seeking.SavePoint(scan).Line));
         Assert.Equal(new[] { "console load 4 1 2", "   1", "  36", "***1", "#@ Text, wall", "#***S1", "  13,R,Z", "***", "#@ Section, Jump", "   2,R,J", "  10,R", "***0.25" }, start.Lines);
 
         // with the author's timing kept: a forced stop at the target, their breakpoints only after it
-        var timed = PlaybackFile.Build(strat, "", Seeking.Plan(scan, 40, authorSpeeds: true));
+        var timed = Playback(strat, Seeking.Plan(scan, 40, authorSpeeds: true));
         Assert.Equal(new[] { "console load 4 1 2", "   1", "  36", "", "#@ Text, wall", "***S1", "  3,R,Z", "***!", "  10,R,Z", "***", "#@ Section, Jump", "   2,R,J", "  10,R", "***0.25" }, timed.Lines);
 
         Assert.True(PlaybackFile.HasTiming(strat));
@@ -798,7 +808,7 @@ public class StratJournalTests
         Assert.Contains("second pause", Timeline("#@ Pause, 1", "#@ Pause, 2", "   5,R").Errors.Single().Message);
         Assert.Contains("no input line below", Timeline("   5,R", "#@ Pause, 1").Errors.Single().Message);
         // the playback file leaves them be
-        Assert.Equal("#@ Pause, 1", PlaybackFile.Build(new[] { "#@ Pause, 1", "   5,R" }, "", PlaybackPlan.FromStart(0)).Lines[0]);
+        Assert.Equal("#@ Pause, 1", Playback(new[] { "#@ Pause, 1", "   5,R" }, PlaybackPlan.FromStart(0)).Lines[0]);
     }
 
     [Fact]
@@ -810,18 +820,18 @@ public class StratJournalTests
             "   2,R,J", "#@ Speed, 0.5", "  10,R",
         };
         // each Speed line ends the stretch above it; the end carries the last one
-        var lines = PlaybackFile.Build(strat, "", PlaybackPlan.FromStart(0)).Lines;
+        var lines = Playback(strat, PlaybackPlan.FromStart(0)).Lines;
         Assert.Equal(new[] { "console load 4 1 2", "  36", "***1", "  13,R,Z", "***0.25", "#@ Section, Jump", "   2,R,J", "***1", "  10,R", "***0.5" }, lines);
 
         // without Speed lines nothing is added
-        Assert.Equal(2, PlaybackFile.Build(new[] { "console load 4 1 2", "  36" }, "", PlaybackPlan.FromStart(0)).Lines.Count);
+        Assert.Equal(2, Playback(new[] { "console load 4 1 2", "  36" }, PlaybackPlan.FromStart(0)).Lines.Count);
 
         // wrong ones are mistakes in the timeline and stay comments in the playback file
         Assert.Empty(Timeline("#@ Speed, 0.25", "   5,R").Errors);
         Assert.Contains("one number", Timeline("#@ Speed", "   5,R").Errors.Single().Message);
         Assert.Contains("below 5", Timeline("#@ Speed, 8", "   5,R").Errors.Single().Message);
         Assert.Contains("one number", Timeline("#@ Speed, 0.5, for=line", "   5,R").Errors.Single().Message);
-        Assert.Equal("#@ Speed, slow", PlaybackFile.Build(new[] { "#@ Speed, slow", "   5,R" }, "", PlaybackPlan.FromStart(0)).Lines[0]);
+        Assert.Equal("#@ Speed, slow", Playback(new[] { "#@ Speed, slow", "   5,R" }, PlaybackPlan.FromStart(0)).Lines[0]);
     }
 
     [Fact]
@@ -1049,7 +1059,7 @@ public class StratJournalTests
     {
         var scan = TasScan.Read("strat.tas", string.Join("\n", lines));
         var run = csv == null ? null : FrameCheckerRun.Parse(csv, out _);
-        return AnnotationTimeline.Build(scan.Comments, scan.TotalFrames, scan.LineLength, _ => scan.Lines, _ => run);
+        return AnnotationTimeline.Build(scan.Parse, _ => run);
     }
 
     [Fact]
@@ -1083,6 +1093,73 @@ public class StratJournalTests
         var untilOnly = WindowTimeline(null, "#@ Check, x", "# until: WallR", "   5,R");
         Assert.Empty(untilOnly.Errors);
         Assert.False(untilOnly.RangeWithoutResults);
+    }
+
+    // everything a strat's timeline shows, for comparing two
+    static List<string> Shown(AnnotationTimeline t) => t.Annotations
+        .Select(a => $"{a.Kind.GetType().Name} {a.File}:{a.Line} {a.Start}-{a.End} at {a.Anchor} checks {a.CheckedFrames} own {a.Window?.Own} \"{a.Text}\"")
+        .Concat(t.Errors.Select(e => $"{e.File} {e}")).Concat(t.Sections.Select(x => x.ToString())).Concat(t.Pauses.Select(x => x.ToString()))
+        .Append($"{t.TotalFrames} frames").ToList();
+
+    static readonly string[] AnnotatedStrat =
+    {
+        "console load 4 8196 -3460", "   1", "  36",
+        "# @Section, Jump", "# @Speed, 0.5", "# @Text, wall, for=line", "# @Check, \"jump\"", "# range: 13..14", "  13,R,Z",
+        "***", "# @Pause, 1, look", "# @Text, until, until=land", "# @Check, \"2f window\"", "# range: 1..3", "   1,R,D",
+        "# @Text, wrong, for=nothing", "RealTime: 0:00.850(50)", "# land", "# @Text, last, for=line", "  10,R",
+    };
+
+    // however it's played, a playback file's annotations are those of the strat as it plays
+    static void PlaysAsTheStrat(string[] playing, string[] onDisk)
+    {
+        var run = FrameCheckerRun.Parse(TwoRangeExport((13, 1), (14, 2), (13, 2)), out _);
+        var scan = TasScan.Read(StratPath, string.Join("\n", playing));
+        var expected = Shown(AnnotationTimeline.Build(scan.Parse, _ => run));
+        var plans = Enumerable.Range(0, scan.TotalFrames + 1)
+            .SelectMany(frame => new[] { Seeking.Plan(scan, frame), Seeking.Plan(scan, frame, authorSpeeds: true) })
+            .Append(PlaybackPlan.FromStart(Seeking.SavePoint(scan).Line));
+        foreach (var plan in plans)
+        {
+            var file = Playback(playing, plan);
+            var parse = file.AsStrat(Parse(file, onDisk));
+            // none of the lines added to it
+            Assert.All(parse.Comments, c => Assert.InRange(c.Line, 1, playing.Length));
+            Assert.Equal(expected, Shown(AnnotationTimeline.Build(parse, _ => run)));
+        }
+    }
+
+    [Fact]
+    public void AnnotationsStayTheStratsWhereverASeekStops()
+    {
+        // four texts and two checks, less the wrong one
+        var t = Timeline(AnnotatedStrat);
+        Assert.Equal(5, t.Annotations.Count);
+        Assert.Single(t.Errors);
+        PlaysAsTheStrat(AnnotatedStrat, AnnotatedStrat);
+    }
+
+    [Fact]
+    public void ChecksAreReadFromTheLinesThatPlay()
+    {
+        // a variation, with the strat as written in its file
+        var varied = AnnotatedStrat.ToArray();
+        (varied[8], varied[14]) = ("  14,R,Z", "   2,R,D");
+        PlaysAsTheStrat(varied, AnnotatedStrat);
+        // the strat edited, or gone, since it started playing
+        PlaysAsTheStrat(AnnotatedStrat, AnnotatedStrat.Prepend("# a new first line").ToArray());
+        PlaysAsTheStrat(AnnotatedStrat, null);
+    }
+
+    [Fact]
+    public void CommentsOfFilesAStratReadsKeepTheirOwnLines()
+    {
+        var file = Playback(new[] { "Read, setup", "   5,R" }, PlaybackPlan.FromStart(0));
+        string[] setup = { "# @Text, hi" };
+        var read = new TasComment(0, "setup.tas", 1, "@Text, hi");
+        var parse = file.AsStrat(new TasParse(new[] { read, new TasComment(3, PlaybackPath, 2, "end") }, 8, _ => 5, f => f == "setup.tas" ? setup : null));
+        Assert.Equal(new[] { read, new TasComment(3, StratPath, 2, "end") }, parse.Comments);
+        Assert.Same(setup, parse.FileLines("setup.tas"));
+        Assert.Equal((8, 5), (parse.Frames, parse.LineLength(0)));
     }
 
     [Fact]
