@@ -54,7 +54,7 @@ public static class JournalFetch
     {
         problem = null;
         string path = Path.Combine(folder, ManifestFile);
-        if (!File.Exists(path)) { problem = $"the release has no {ManifestFile}"; return null; }
+        if (!File.Exists(path)) { problem = $"there's no {ManifestFile}"; return null; }
         try
         {
             using var manifest = JsonDocument.Parse(File.ReadAllText(path));

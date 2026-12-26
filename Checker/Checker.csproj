@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Checks a strats repository with the mod's own code (Source/Core), for its CI. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Celeste.Mod.StratJournal</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Source\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="base-game.json" LogicalName="base-game.json" />
+  </ItemGroup>
+</Project>

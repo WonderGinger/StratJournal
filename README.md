@@ -270,6 +270,7 @@ how to write them. A `# @Check` above the **same input line** shows them while t
 
 - Build (copies the DLL into `bin/`): `dotnet build Source/StratJournal.csproj -c Release`
 - Tests: `dotnet test Tests/Tests.csproj`
+- Check a strats repository, as its CI does: `dotnet run --project Checker -- <its folder>`
 
 The mod itself doesn't take contributions. Strats are welcome in the
 [strats repository](https://github.com/WonderGinger/StratJournal-Strats).

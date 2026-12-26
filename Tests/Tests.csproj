@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Unit tests for the journal's game-free core (Source/Core): annotations, the timeline, the
-    playback file, the index and search, and Frame Checker exports.   dotnet test Tests
+    playback file, the index and search, and Frame Checker exports; and for the strats
+    repository's checker (Checker).   dotnet test Tests
   -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -17,5 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Source\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+    <Compile Include="..\Checker\*.cs" Exclude="..\Checker\Program.cs" Link="Checker\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Checker\base-game.json" LogicalName="base-game.json" />
   </ItemGroup>
 </Project>

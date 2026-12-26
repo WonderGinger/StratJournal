@@ -1,0 +1,78 @@
+[
+  { "id": 0, "sid": "Celeste/0-Intro", "sides": [
+    { "checkpoints": ["Start"],
+      "rooms": ["-1", "0", "0b", "1", "2", "3"] }
+  ] },
+  { "id": 1, "sid": "Celeste/1-ForsakenCity", "sides": [
+    { "checkpoints": ["Start", "Crossing", "Chasm"],
+      "rooms": ["1", "10", "10a", "10z", "10zb", "11", "11z", "12", "12a", "12z", "2", "3", "3b", "4", "5", "5a", "5z", "6", "6a", "6b", "6c", "6z", "6zb", "7", "7a", "7z", "7zb", "8", "8b", "8z", "8zb", "9", "9b", "9c", "9z", "end", "s0", "s1"] },
+    { "checkpoints": ["Start", "Contraption", "Scrap Pit"],
+      "rooms": ["00", "01", "02", "02b", "03", "04", "05", "05b", "06", "07", "08", "08b", "09", "10", "11", "end"] },
+    { "checkpoints": ["Start"],
+      "rooms": ["00", "01", "02"] }
+  ] },
+  { "id": 2, "sid": "Celeste/2-OldSite", "sides": [
+    { "checkpoints": ["Start", "Intervention", "Awake"],
+      "rooms": ["0", "1", "10", "11", "12", "12b", "12c", "12d", "13", "2", "3", "3x", "4", "5", "6", "7", "8", "9", "9b", "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "end_0", "end_1", "end_2", "end_3", "end_3b", "end_3c", "end_3cb", "end_4", "end_5", "end_6", "end_s0", "end_s1", "s0", "s1", "s2", "start"] },
+    { "checkpoints": ["Start", "Combination Lock", "Dream Altar"],
+      "rooms": ["00", "01", "01b", "02", "02b", "03", "04", "05", "06", "07", "08", "08b", "09", "10", "11", "end", "start"] },
+    { "checkpoints": ["Start"],
+      "rooms": ["00", "01", "02"] }
+  ] },
+  { "id": 3, "sid": "Celeste/3-CelestialResort", "sides": [
+    { "checkpoints": ["Start", "Huge Mess", "Elevator Shaft", "Presidential Suite"],
+      "rooms": ["00-a", "00-b", "00-c", "00-d", "01-b", "01-c", "02-a", "02-b", "02-c", "02-d", "03-a", "03-b", "04-b", "04-c", "04-d", "05-a", "05-c", "06-a", "06-b", "06-c", "06-d", "07-a", "07-b", "08-a", "08-b", "08-c", "08-d", "08-x", "09-b", "09-d", "0x-a", "0x-b", "10-c", "10-d", "10-x", "10-y", "10-z", "11-a", "11-b", "11-c", "11-d", "11-x", "11-y", "11-z", "12-b", "12-c", "12-d", "12-x", "12-y", "13-a", "13-b", "13-x", "roof00", "roof01", "roof02", "roof03", "roof04", "roof05", "roof06", "roof06b", "roof07", "s0", "s1", "s2", "s3"] },
+    { "checkpoints": ["Start", "Staff Quarters", "Library", "Rooftop"],
+      "rooms": ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "back", "end"] },
+    { "checkpoints": ["Start"],
+      "rooms": ["00", "01", "02"] }
+  ] },
+  { "id": 4, "sid": "Celeste/4-GoldenRidge", "sides": [
+    { "checkpoints": ["Start", "Shrine", "Old Trail", "Cliff Face"],
+      "rooms": ["a-00", "a-01", "a-01x", "a-02", "a-03", "a-04", "a-05", "a-06", "a-07", "a-08", "a-09", "a-10", "a-11", "b-00", "b-01", "b-02", "b-03", "b-04", "b-05", "b-06", "b-07", "b-08", "b-08b", "b-sec", "b-secb", "c-00", "c-01", "c-02", "c-04", "c-05", "c-06", "c-06b", "c-07", "c-08", "c-09", "c-10", "d-00", "d-00b", "d-01", "d-02", "d-03", "d-04", "d-05", "d-06", "d-07", "d-08", "d-09", "d-10"] },
+    { "checkpoints": ["Start", "Stepping Stones", "Gusty Canyon", "Eye of the Storm"],
+      "rooms": ["a-00", "a-01", "a-02", "a-03", "a-04", "b-00", "b-01", "b-02", "b-03", "b-04", "c-00", "c-01", "c-02", "c-03", "c-04", "d-00", "d-01", "d-02", "d-03", "end"] },
+    { "checkpoints": ["Start"],
+      "rooms": ["00", "01", "02"] }
+  ] },
+  { "id": 5, "sid": "Celeste/5-MirrorTemple", "sides": [
+    { "checkpoints": ["Start", "Depths", "Unravelling", "Search", "Rescue"],
+      "rooms": ["a-00", "a-00b", "a-00c", "a-00d", "a-00x", "a-01", "a-02", "a-03", "a-04", "a-05", "a-06", "a-07", "a-08", "a-09", "a-10", "a-11", "a-12", "a-13", "a-14", "a-15", "b-00", "b-01", "b-01b", "b-01c", "b-02", "b-03", "b-04", "b-05", "b-06", "b-07", "b-08", "b-09", "b-10", "b-11", "b-12", "b-13", "b-14", "b-15", "b-16", "b-17", "b-18", "b-19", "b-20", "b-21", "b-22", "c-00", "c-01", "c-01b", "c-01c", "c-07", "c-08", "c-08b", "c-09", "c-10", "c-11", "c-12", "c-13", "d-00", "d-01", "d-02", "d-03", "d-04", "d-05", "d-06", "d-07", "d-09", "d-10", "d-13", "d-15", "d-19", "d-19b", "d-20", "e-00", "e-01", "e-02", "e-03", "e-04", "e-05", "e-06", "e-07", "e-08", "e-09", "e-10", "e-11", "void"] },
+    { "checkpoints": ["Start", "Central Chamber", "Through the Mirror", "Mix Master"],
+      "rooms": ["a-00", "a-01", "a-02", "b-00", "b-01", "b-02", "b-03", "b-04", "b-05", "b-06", "b-07", "b-08", "b-09", "c-00", "c-01", "c-02", "c-03", "c-04", "d-00", "d-01", "d-02", "d-03", "d-04", "d-05", "start"] },
+    { "checkpoints": ["Start"],
+      "rooms": ["00", "01", "02"] }
+  ] },
+  { "id": 6, "sid": "Celeste/6-Reflection", "sides": [
+    { "checkpoints": ["Start", "Lake", "Hollows", "Reflection", "Rock Bottom", "Resolution"],
+      "rooms": ["00", "01", "02", "02b", "03", "04", "04b", "04c", "04d", "04e", "05", "06", "07", "08a", "08b", "09", "10a", "10b", "11", "12a", "12b", "13", "14a", "14b", "15", "16a", "16b", "17", "18a", "18b", "19", "20", "after-00", "after-01", "after-02", "b-00", "b-00b", "b-00c", "b-01", "b-02", "b-02b", "b-03", "boss-00", "boss-01", "boss-02", "boss-03", "boss-04", "boss-05", "boss-06", "boss-07", "boss-08", "boss-09", "boss-10", "boss-11", "boss-12", "boss-13", "boss-14", "boss-15", "boss-16", "boss-17", "boss-18", "boss-19", "boss-20", "start"] },
+    { "checkpoints": ["Start", "Reflection", "Rock Bottom", "Reprieve"],
+      "rooms": ["a-00", "a-01", "a-02", "a-03", "a-04", "a-05", "a-06", "b-00", "b-01", "b-02", "b-03", "b-04", "b-05", "b-06", "b-07", "b-08", "b-10", "c-00", "c-01", "c-02", "c-03", "c-04", "d-00", "d-01", "d-02", "d-03", "d-04", "d-05"] },
+    { "checkpoints": ["Start"],
+      "rooms": ["00", "01", "02"] }
+  ] },
+  { "id": 7, "sid": "Celeste/7-Summit", "sides": [
+    { "checkpoints": ["Start", "500 M", "1000 M", "1500 M", "2000 M", "2500 M", "3000 M"],
+      "rooms": ["a-00-intro", "a-00", "a-01", "a-02", "a-02b", "a-03", "a-04", "a-04b", "a-05", "a-06", "b-00", "b-01", "b-02", "b-02b", "b-02c", "b-02d", "b-02e", "b-03", "b-04", "b-05", "b-06", "b-07", "b-08", "b-09", "c-00", "c-01", "c-02", "c-03", "c-03b", "c-04", "c-05", "c-06", "c-06b", "c-06c", "c-07", "c-07b", "c-08", "c-09", "credits-city", "credits-clouds", "credits-dashes", "credits-payphone", "credits-prologue", "credits-resort", "credits-summit", "credits-tree", "credits-walking", "credits-wallslide", "d-00", "d-01", "d-01b", "d-01c", "d-01d", "d-02", "d-03", "d-03b", "d-04", "d-05", "d-05b", "d-06", "d-07", "d-08", "d-09", "d-10", "d-10b", "d-11", "e-00", "e-00b", "e-01", "e-01b", "e-01c", "e-02", "e-03", "e-04", "e-05", "e-06", "e-07", "e-08", "e-09", "e-10", "e-10b", "e-11", "e-12", "e-13", "f-00", "f-01", "f-02", "f-02b", "f-03", "f-04", "f-05", "f-06", "f-07", "f-08", "f-08b", "f-08c", "f-08d", "f-09", "f-10", "f-10b", "f-11", "g-00", "g-00b", "g-01", "g-02", "g-03"] },
+    { "checkpoints": ["Start", "500 M", "1000 M", "1500 M", "2000 M", "2500 M", "3000 M"],
+      "rooms": ["a-00-intro", "a-00", "a-01", "a-02", "a-03", "b-00", "b-01", "b-02", "b-03", "c-00", "c-01", "c-02", "c-03", "d-00", "d-01", "d-02", "d-03", "e-00", "e-01", "e-02", "e-03", "f-00", "f-01", "f-02", "f-03", "g-00", "g-01", "g-02", "g-03"] },
+    { "checkpoints": ["Start"],
+      "rooms": ["01", "02", "03"] }
+  ] },
+  { "id": 8, "sid": "Celeste/8-Epilogue", "sides": [
+    { "checkpoints": ["Start"],
+      "rooms": ["bridge", "inside", "outside", "secret"] }
+  ] },
+  { "id": 9, "sid": "Celeste/9-Core", "sides": [
+    { "checkpoints": ["Start", "Into the Core", "Hot and Cold", "Heart of the Mountain"],
+      "rooms": ["00", "01", "02", "0x", "a-00", "a-01", "a-02", "a-03", "b-00", "b-01", "b-02", "b-03", "b-04", "b-05", "b-06", "b-07", "b-07b", "c-00", "c-00b", "c-01", "c-02", "c-03", "c-03b", "c-04", "d-00", "d-01", "d-02", "d-03", "d-04", "d-05", "d-06", "d-07", "d-08", "d-09", "d-10", "d-10b", "d-10c", "d-11", "space"] },
+    { "checkpoints": ["Start", "Into the Core", "Burning or Freezing", "Heartbeat"],
+      "rooms": ["00", "01", "a-00", "a-01", "a-02", "a-03", "a-04", "a-05", "b-00", "b-01", "b-02", "b-03", "b-04", "b-05", "c-01", "c-02", "c-03", "c-04", "c-05", "c-06", "c-07", "c-08", "space"] },
+    { "checkpoints": ["Start"],
+      "rooms": ["00", "01", "02", "intro"] }
+  ] },
+  { "id": 10, "sid": "Celeste/LostLevels", "sides": [
+    { "checkpoints": ["Start", "Singular", "Power Source", "Remembered", "Event Horizon", "Determination", "Stubbornness", "Reconciliation", "Farewell"],
+      "rooms": ["a-00", "a-01", "a-02", "a-03", "a-04", "a-05", "b-00", "b-01", "b-02", "b-03", "b-04", "b-05", "b-06", "b-07", "c-00", "c-00b", "c-01", "c-02", "c-03", "c-alt-00", "c-alt-01", "d-00", "d-01", "d-02", "d-03", "d-04", "d-05", "e-00", "e-00b", "e-00y", "e-00yb", "e-00z", "e-01", "e-02", "e-03", "e-04", "e-05", "e-05b", "e-05c", "e-06", "e-07", "e-08", "end-cinematic", "end-golden", "end-granny", "f-00", "f-01", "f-02", "f-03", "f-04", "f-05", "f-06", "f-07", "f-08", "f-09", "f-door", "g-00", "g-01", "g-02", "g-03", "g-04", "g-05", "g-06", "h-00", "h-00b", "h-01", "h-02", "h-03", "h-03b", "h-04", "h-04b", "h-05", "h-06", "h-06b", "h-07", "h-08", "h-09", "h-10", "i-00", "i-00b", "i-01", "i-02", "i-03", "i-04", "i-05", "intro-00-past", "intro-01-future", "intro-02-launch", "intro-03-space", "j-00", "j-00b", "j-01", "j-02", "j-03", "j-04", "j-05", "j-06", "j-07", "j-08", "j-09", "j-10", "j-11", "j-12", "j-13", "j-14", "j-14b", "j-15", "j-16", "j-17", "j-18", "j-19"] }
+  ] }
+]
