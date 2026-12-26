@@ -49,7 +49,7 @@ public static class VariationPicker
     // the lines playing or the results change
     static bool Active()
     {
-        if (StratJournalManager.Watching == null || PlaybackControls.SeekingTo != null || PlaybackControls.Dragging
+        if (StratJournalManager.Viewing is not { SeekingTo: null } || PlaybackControls.Dragging
             || !StratJournalManager.CanSeek || StratJournalManager.Variations is not { } run) return false;
         if (builtFor != (StratJournalManager.PlayingScan, run)) Build(run);
         return targets.Count > 0;

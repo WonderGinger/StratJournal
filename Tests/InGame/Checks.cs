@@ -175,10 +175,10 @@ static class Checks
             Watched.Clear();
             yield return Until(() => Journal.Played >= from + 2, "", said: false);
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            yield return Until(() => Journal.Played >= from + 8, $"it plays at {PlaybackControls.SpeedNames[speed]}");
+            yield return Until(() => Journal.Played >= from + 8, $"it plays at {Viewing.SpeedNames[speed]}");
             double ms = clock.Elapsed.TotalMilliseconds / 6;
             Note(Journal.Speed == speed && Enumerable.Range(from + 2, 5).All(f => Watched.Updates.GetValueOrDefault(f) == each),
-                $"{PlaybackControls.SpeedNames[speed]} shows each frame for {each} updates: {string.Join(" ", Enumerable.Range(from + 2, 5).Select(f => Watched.Updates.GetValueOrDefault(f)))} ({ms / (1000 / 60.0):0.0} by the clock)");
+                $"{Viewing.SpeedNames[speed]} shows each frame for {each} updates: {string.Join(" ", Enumerable.Range(from + 2, 5).Select(f => Watched.Updates.GetValueOrDefault(f)))} ({ms / (1000 / 60.0):0.0} by the clock)");
         }
         for (int i = 0; i < 3; i++) { yield return Press(Faster); yield return Updates(2); }
         Watched.Clear();

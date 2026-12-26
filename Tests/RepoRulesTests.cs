@@ -47,6 +47,11 @@ public class RepoRulesTests
         "CelesteTAS's classes change between versions. Add a member to TasBridge (its CelesteTas class is checked at load) and use that:");
 
     [Fact]
+    public void OnlyViewingSteersCelesteTas() => None(
+        Find<InvocationExpressionSyntax>(i => i.Expression.ToString() is "TasBridge.Pause" or "TasBridge.Resume" or "TasBridge.Advance", "Viewing.cs"),
+        "Two parts steering CelesteTAS undo each other's work. Tell the Viewing what's wanted, and let it decide:");
+
+    [Fact]
     public void OnlyRealInputReadsDevices()
     {
         var bindings = Settings().Where(p => p.Type.ToString() == "ButtonBinding").Select(p => p.Identifier.Text).ToHashSet();

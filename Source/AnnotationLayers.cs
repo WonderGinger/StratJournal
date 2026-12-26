@@ -99,7 +99,7 @@ public static class AnnotationLayers
                 Text(speed, new Vector2(960, top), new Vector2(0.5f, 0f), CaptionScale, Color.White);
                 top += ActiveFont.LineHeight * CaptionScale;
             }
-            if (StratJournalManager.Pausing is Pause pause) top = PauseBar(pause, StratJournalManager.PauseProgress, top);
+            if (StratJournalManager.Viewing is { Pausing: Pause pause } viewing) top = PauseBar(pause, viewing.PauseProgress, top);
             if (!Active(active)) return;
             // where the next caption of each place goes, from Madeline's side for the last four; NaN
             // before the first of a place whose first caption is centered on it

@@ -17,7 +17,7 @@ public static class StratJournalManager
 {
     public const string Tag = "StratJournal";
     const string PopupId = "StratJournal";
-    const int StartTimeout = 600, ErrorsShown = 8, PopupLength = 65;
+    const int ErrorsShown = 8, PopupLength = 65;
 
     static StratJournalSettings Settings => StratJournalModule.Settings;
 
@@ -39,14 +39,14 @@ public static class StratJournalManager
     public static AnnotationTimeline Timeline { get; private set; } = AnnotationTimeline.Empty;
     /// The strat being watched, or null.
     public static JournalEntry Watching { get; private set; }
+    /// How it plays, a new one each time it starts over; null when nothing's watched.
+    public static Viewing Viewing { get; private set; }
 
     // the playback file as last written, kept after watching: Studio may play it again
     static PlaybackFile playback;
     // CelesteTAS's file before watching, given back after: Studio sends its file only when it
     // connects or opens one, so its play key would keep playing the strat
     static string fileBefore;
-    static bool sawRunning;
-    static int startFrames;
     static string shownErrors;
     // where the viewer's Stop goes from the level (back to the book), or null to stay in it; and the
     // same once stopped, until there's a level to leave (it was still loading)
@@ -246,22 +246,23 @@ public static class StratJournalManager
         FindVariations();
         HasAuthorTiming = PlaybackFile.HasTiming(scan.Lines);
         GhostFrames.Begin(entry, variation);
-        PlaybackControls.Began(settle: Engine.Scene is Overworld);
+        Viewing = new Viewing(settle: Engine.Scene is Overworld);
+        PlaybackControls.Began();
         // not on Restart: the viewer may have hidden Frame Checker's overlay
         if (!again) (imported, afterStop) = (default, then);
         leaving = null;
-        Restart();
+        TasBridge.Play(PlaybackPath);
         return true;
     }
 
     /// Plays the strat being watched again, stopping after `played` frames (paused there), with the
     /// author's timing after it or at the viewer's speed, from the lines of `scan` (as they play, or
     /// a variation's). False when it can't (a strat with Read, Repeat or Play).
-    public static bool SeekTo(TasScan scan, int played, bool author = false)
+    public static bool PlayTo(TasScan scan, int played, bool author)
     {
         if (Watching == null || playback == null || !Seeking.CanSeek(scan)) return false;
         if (!WritePlayback(playback.Strat, scan, Seeking.Plan(scan, played, author))) return false;
-        Restart();
+        TasBridge.Play(PlaybackPath);
         return true;
     }
 
@@ -292,21 +293,13 @@ public static class StratJournalManager
         }
     }
 
-    // plays the playback file from its start (CelesteTAS loads a savestate on the way when it can)
-    static void Restart()
-    {
-        sawRunning = false;
-        startFrames = 0;
-        TasBridge.Play(PlaybackPath);
-    }
-
     /// Play from here: a SpeedrunTool savestate in the player's slot on the frame on screen, and
     /// Madeline theirs. CelesteTAS lets go and the state is saved in one step, before the level
     /// updates with the player's input; SpeedrunTool then holds the frame until they press
     /// something.
     public static void PlayFromHere()
     {
-        if (Watching == null || PlaybackControls.SeekingTo != null || !TasBridge.Running
+        if (Viewing is not { SeekingTo: null } || !TasBridge.Running
             || Engine.Scene is not Level { Paused: false } || SpeedrunToolImports.SaveState == null) return;
         // switched off, SpeedrunTool would save and never let go of the frame
         if (SpeedrunTool.SpeedrunToolSettings.Instance is not { Enabled: true }) { Say(Dialog.Clean(DialogIds.NotSavedHereId)); return; }
@@ -335,6 +328,7 @@ public static class StratJournalManager
         if (Watching == null) return;
         if (stopTas) TasBridge.Stop();
         Watching = null;
+        Viewing = null;
         Variation = null;
         Variations = null;
         afterStop = null;
@@ -349,65 +343,9 @@ public static class StratJournalManager
         if (TasBridge.TakeParsed()) RebuildTimeline();
         RealInput.Update();
         QuickMenu.Update();
-        UpdatePause();
         if (leaving is { } leave && Engine.Scene is Level loaded) { leaving = null; leave(loaded); }
-        if (Watching == null) return;
-        PlaybackControls.Update();
-        // a restart (Restart, a seek) stops the run before it starts the new one
-        if (Watching == null || TasBridge.PlayPending) return;
-        // the last frame as a frame advance: CelesteTAS pauses at the draft's end all the same, but
-        // only toasts about it (how to stop it pausing) when it was running
-        if (TasBridge.Playing && !TasBridge.FastForwarding && TasBridge.TotalFrames > 0 && TasBridge.Played == TasBridge.TotalFrames - 1)
-            TasBridge.Advance();
-        // CelesteTAS pauses at the end of a draft (as the playback file is), so a run that stops was
-        // stopped, or never started
-        if (TasBridge.Running) sawRunning = true;
-        else if (sawRunning || ++startFrames > StartTimeout) StopWatching(stopTas: false);
+        if (Viewing != null && !Viewing.Update(PlaybackControls.Leaves, PlaybackControls.Update)) StopWatching(stopTas: false);
     }
-
-    // ---- timed pauses ----------------------------------------------------------------
-
-    /// The `# @Pause` holding playback now, or null.
-    public static Pause? Pausing { get; private set; }
-    /// How far through the pause it is, 0 to 1.
-    public static float PauseProgress => pauseTotal == 0 ? 0 : Math.Min(1f, (float)pauseElapsed / pauseTotal);
-    static int pauseElapsed, pauseTotal;
-    static bool pauseSeen;
-    // the frame of the pause done in this pass, so resuming doesn't pause there again
-    static int pauseDone = -1;
-
-    // once per game update: per TAS frame while it plays, per real frame while it's paused
-    static void UpdatePause()
-    {
-        // only a strat watched from the journal pauses, as only it plays its `# @Speed`s, and not
-        // once the viewer has taken over (PlaybackControls.ViewerMode)
-        bool showing = Settings.Annotations && Timeline.HasAnnotationLines && TasBridge.Running && !TasBridge.FastForwarding
-            && Watching != null && !PlaybackControls.ViewerMode;
-        // playing forward: running, or the viewer's slower speed (paused between frames)
-        bool pacing = Watching != null && PlaybackControls.Pacing;
-        int next = TasBridge.Frame + 1;
-        if (Pausing is Pause pause)
-        {
-            pauseSeen |= TasBridge.Paused;
-            // stepped, restarted, stopped or resumed by hand: the player has it
-            if (!showing || next != pause.Frame || (pauseSeen && !TasBridge.Paused)) EndPause(pause);
-            else if (++pauseElapsed >= pauseTotal) { if (!pacing) TasBridge.Resume(); EndPause(pause); }
-            return;
-        }
-        if (next < pauseDone || !TasBridge.Running) pauseDone = -1;
-        if (!showing || (TasBridge.Paused && !pacing) || next == pauseDone || Timeline.PauseAt(next) is not Pause at) return;
-        TasBridge.Pause();
-        (Pausing, pauseElapsed, pauseTotal, pauseSeen) = (at, 0, Math.Max(1, (int)MathF.Round(at.Seconds * 60f)), false);
-    }
-
-    static void EndPause(Pause pause)
-    {
-        pauseDone = pause.Frame;
-        Pausing = null;
-    }
-
-    /// Arriving at a frame by a seek isn't playing into its pause.
-    public static void SkipPauseAt(int frame) => pauseDone = frame;
 
     // ---- Frame Checker variations ------------------------------------------------------
 
@@ -446,7 +384,7 @@ public static class StratJournalManager
         if (run.Pick(current, range, value) is not int trial || Varied(Watching, playback.Scan, trial) is not { } lines) return false;
         var scan = TasScan.Read(playback.Strat, string.Join("\n", lines));
         int same = playback.Scan.SameUntil(scan);
-        if (!PlaybackControls.Refresh(scan)) return false;
+        if (!Viewing.Refresh(scan)) return false;
         Variation = trial;
         GhostFrames.Begin(Watching, trial, same);
         return true;

@@ -30,13 +30,14 @@ public sealed class PlaybackBar : Entity
 
     public override void Render()
     {
-        bool watching = StratJournalManager.Watching != null && (TasBridge.Running || PlaybackControls.SeekingTo != null);
+        var viewing = StratJournalManager.Viewing;
+        bool watching = viewing != null && (TasBridge.Running || viewing.SeekingTo != null);
         alpha = Calc.Approach(alpha, watching && PlaybackControls.BarShown ? 1f : 0f, Engine.RawDeltaTime * 5f);
         if (alpha <= 0f || !watching) return;
         Labels();
 
         Draw.Rect(0f, 1080f - BarHeight, 1920f, BarHeight, Panel * alpha);
-        int total = Math.Max(1, TasBridge.TotalFrames), played = PlaybackControls.SeekingTo ?? TasBridge.Played;
+        int total = Math.Max(1, TasBridge.TotalFrames), played = viewing.SeekingTo ?? TasBridge.Played;
         float width = TrackRight - TrackLeft;
         float X(int frame) => TrackLeft + width * Math.Clamp(frame, 0, total) / total;
 
@@ -70,18 +71,18 @@ public sealed class PlaybackBar : Entity
             ActiveFont.Draw(backText.Of(-PlaybackControls.StepBackPending), new Vector2(X(played), TrackY - 18f), new Vector2(0.5f, 1f), Vector2.One * TextScale, Faint * alpha);
 
         // left: the state and speed; right: the frame
-        string state = PlaybackControls.SeekingTo != null ? seeking : PlaybackControls.Playing ? playing : paused;
+        string state = viewing.SeekingTo != null ? seeking : viewing.Playing ? playing : paused;
         ActiveFont.Draw(state, new Vector2(40f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Color.White * alpha);
-        ActiveFont.Draw(SpeedText(), new Vector2(40f + 130f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Faint * alpha);
+        ActiveFont.Draw(SpeedText(viewing), new Vector2(40f + 130f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Faint * alpha);
         ActiveFont.Draw(frameText.Of(played, total), new Vector2(TrackRight + 30f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Faint * alpha);
 
-        AuthorTiming();
+        AuthorTiming(viewing);
         Hints();
     }
 
     // bottom left, for a strat with `# @Speed` or `# @Pause`: a box, filled while the author's
-    // timing plays (PlaybackControls.ViewerMode is off), and its label; clicking it toggles
-    void AuthorTiming()
+    // timing plays, and its label; clicking it toggles
+    void AuthorTiming(Viewing viewing)
     {
         if (!StratJournalManager.HasAuthorTiming) { PlaybackControls.Toggle = default; return; }
         const float x = 40f, box = 22f;
@@ -91,7 +92,7 @@ public sealed class PlaybackBar : Entity
         var mouse = RealInput.MousePosition;
         bool hover = area.Contains((int)mouse.X, (int)mouse.Y);
         Draw.HollowRect(x, HintY - box / 2f, box, box, (hover ? Color.White : Faint) * alpha);
-        if (!PlaybackControls.ViewerMode) Draw.Rect(x + 5f, HintY - box / 2f + 5f, box - 10f, box - 10f, CheckColor * alpha);
+        if (viewing.AuthorTiming) Draw.Rect(x + 5f, HintY - box / 2f + 5f, box - 10f, box - 10f, CheckColor * alpha);
         ActiveFont.Draw(authorTiming, new Vector2(x + box + 10f, HintY), new Vector2(0f, 0.5f), Vector2.One * HintScale, (hover ? Color.White : Faint) * alpha);
     }
 
@@ -99,15 +100,15 @@ public sealed class PlaybackBar : Entity
     string speedText = "";
 
     // the speed playing: the viewer's, or the author's `# @Speed` in force (none while fast-forwarding)
-    string SpeedText()
+    string SpeedText(Viewing viewing)
     {
-        if (PlaybackControls.ViewerMode) return PlaybackControls.SpeedNames[PlaybackControls.SpeedIndex];
-        if (TasBridge.FastForwarding || PlaybackControls.SeekingTo != null || !TasBridge.Playing) return "";
+        if (!viewing.AuthorTiming) return Viewing.SpeedNames[viewing.SpeedIndex];
+        if (TasBridge.FastForwarding || viewing.SeekingTo != null || !TasBridge.Playing) return "";
         float now = TasBridge.PlaybackSpeed;
         if (now == shownSpeed) return speedText;
         shownSpeed = now;
         int index = Array.IndexOf(Speeds, now);
-        return speedText = index >= 0 ? PlaybackControls.SpeedNames[index] : now.ToString("0.##", CultureInfo.InvariantCulture) + "x";
+        return speedText = index >= 0 ? Viewing.SpeedNames[index] : now.ToString("0.##", CultureInfo.InvariantCulture) + "x";
     }
 
     static readonly float[] Speeds = { 1f, 0.5f, 0.25f, 0.125f };

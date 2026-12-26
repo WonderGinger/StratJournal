@@ -100,12 +100,12 @@ static class Viewer
 static class Journal
 {
     public static bool Watching => StratJournalManager.Watching != null;
-    public static bool Playing => PlaybackControls.Playing;
-    public static bool AuthorTiming => !PlaybackControls.ViewerMode;
-    public static bool Seeking => PlaybackControls.SeekingTo != null;
-    public static bool Settling => PlaybackControls.Settling;
-    public static bool Pausing => StratJournalManager.Pausing != null;
-    public static int Speed => PlaybackControls.SpeedIndex;
+    public static bool Playing => StratJournalManager.Viewing is { Playing: true };
+    public static bool AuthorTiming => StratJournalManager.Viewing is { AuthorTiming: true };
+    public static bool Seeking => StratJournalManager.Viewing?.SeekingTo != null;
+    public static bool Settling => StratJournalManager.Viewing is { Settling: true };
+    public static bool Pausing => StratJournalManager.Viewing?.Pausing != null;
+    public static int Speed => StratJournalManager.Viewing?.SpeedIndex ?? 0;
     public static int Played => TasBridge.Played;
     public static int Total => TasBridge.TotalFrames;
     /// On its way to a frame, or not started yet.
