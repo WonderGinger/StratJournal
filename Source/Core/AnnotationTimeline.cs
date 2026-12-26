@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace Celeste.Mod.StratJournal;
 
@@ -24,7 +25,23 @@ public readonly record struct Pause(int Frame, float Seconds, string Text, strin
 
 public readonly record struct AnnotationError(string File, int Line, string Message)
 {
-    public override string ToString() => $"{Path.GetFileName(File)}{(Line > 0 ? $" line {Line}" : "")}: {Message}";
+    string Place => $"{Path.GetFileName(File)}{(Line > 0 ? $" line {Line}" : "")}:";
+
+    public override string ToString() => $"{Place} {Message}";
+
+    /// Where it is, then the message below it, indented, in lines of at most this many characters.
+    public string InLines(int width)
+    {
+        var text = new StringBuilder(Place);
+        int length = width;
+        foreach (string word in Message.Split(' '))
+        {
+            bool fits = length + 1 + word.Length <= width;
+            text.Append(fits ? " " : "\n  ").Append(word);
+            length = (fits ? length + 1 : 2) + word.Length;
+        }
+        return text.ToString();
+    }
 }
 
 /// A TAS's annotations with the frames each shows on. Built once per parse, asked once per frame.

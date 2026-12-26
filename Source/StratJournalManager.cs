@@ -17,7 +17,8 @@ public static class StratJournalManager
 {
     public const string Tag = "StratJournal";
     const string PopupId = "StratJournal";
-    const int ErrorsShown = 8, PopupLength = 65;
+    // Studio's popup doesn't wrap: this many characters fit across it in Studio's own font and size
+    const int ErrorsShown = 8, StudioWidth = 52, PopupLength = 65;
 
     static StratJournalSettings Settings => StratJournalModule.Settings;
 
@@ -466,8 +467,8 @@ public static class StratJournalManager
     // in Studio and the game, once each time the mistakes change
     static void ShowErrors(IReadOnlyList<AnnotationError> errors)
     {
-        string text = errors.Count == 0 ? null : string.Join("\n", errors.Take(ErrorsShown).Select(e => e.ToString()))
-            + (errors.Count > ErrorsShown ? $"\n...and {errors.Count - ErrorsShown} more in log.txt" : "");
+        string text = errors.Count == 0 ? null : string.Join("\n\n", errors.Take(ErrorsShown).Select(e => e.InLines(StudioWidth)))
+            + (errors.Count > ErrorsShown ? $"\n\n...and {errors.Count - ErrorsShown} more in log.txt" : "");
         if (text == shownErrors) return;
         shownErrors = text;
         if (text == null) return;

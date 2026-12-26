@@ -980,6 +980,16 @@ public class StratJournalTests
     }
 
     [Fact]
+    public void AMistakeIsWrappedUnderItsPlace()
+    {
+        var error = new AnnotationError("folder/strat.tas", 12, "range 1 is 13..14 there, 13..15 in the strat");
+        Assert.Equal("strat.tas line 12:\n  range 1 is 13..14\n  there, 13..15 in the\n  strat", error.InLines(22));
+        Assert.Equal("strat.tas line 12:\n  range 1 is 13..14 there, 13..15 in the strat", error.InLines(46));
+        // a word longer than a line isn't cut
+        Assert.Equal("strat.tas:\n  a\n  Celeste/4-GoldenRidge", new AnnotationError("strat.tas", 0, "a Celeste/4-GoldenRidge").InLines(10));
+    }
+
+    [Fact]
     public void ListingAndPlayingJudgeTheSameFiles()
     {
         string root = Path.Combine(Path.GetTempPath(), "sj-results-" + Guid.NewGuid().ToString("N"));
