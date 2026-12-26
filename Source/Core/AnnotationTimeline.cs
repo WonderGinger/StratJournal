@@ -63,8 +63,8 @@ public sealed class AnnotationTimeline
     /// The pause before a frame, if there is one.
     public Pause? PauseAt(int frame)
     {
-        foreach (var p in Pauses)
-            if (p.Frame == frame) return p;
+        for (int i = 0; i < Pauses.Count; i++)
+            if (Pauses[i].Frame == frame) return Pauses[i];
         return null;
     }
 
