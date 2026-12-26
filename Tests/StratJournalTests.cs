@@ -210,7 +210,7 @@ public class StratJournalTests
     }
 
     [Fact]
-    public void KindsCheckTheirArgumentsAndPlannedKindsWait()
+    public void KindsCheckTheirArguments()
     {
         var t = Timeline(
             "#@ Text",
@@ -222,7 +222,6 @@ public class StratJournalTests
             "#@ Arrow, 1, 2",
             "#@ Text, hi, for=0",
             "#@ Text, hi, for=3, until=end",
-            "#@ Prompt, R+J",
             "#@ Strat, \"A name\"",
             "   10");
         var messages = t.Errors.Select(e => e.Message).ToList();
@@ -234,7 +233,7 @@ public class StratJournalTests
         Assert.Contains("bottom \"x\" isn't a number", messages[3]);
         Assert.Contains("at=\"left\"", messages[4]);
         Assert.Contains("no option \"colour\"", messages[5]);
-        Assert.Contains("no annotation kind \"Arrow\"", messages[6]);
+        Assert.Equal("no annotation kind \"Arrow\" (there's Text, Marker, Zone, Section, Speed, Pause, Check)", messages[6]);
         Assert.Contains("for=\"0\"", messages[7]);
         Assert.Contains("for or until, not both", messages[8]);
         Assert.Empty(t.Annotations);
@@ -352,7 +351,7 @@ public class StratJournalTests
             "#@ Section, Exit",
             "   5");
         Assert.True(t.HasAnnotationLines);
-        Assert.Equal(new[] { new Section(0, "Approach", 2), new Section(5, "Exit", 6) }, t.Sections);
+        Assert.Equal(new[] { new Section(0, "Approach"), new Section(5, "Exit") }, t.Sections);
         Assert.Equal("Section needs a name", Assert.Single(t.Errors).Message);
         Assert.Equal((0, 5), (t.Annotations[0].Start, t.Annotations[0].End));
         Assert.Null(t.SectionAt(-1));
@@ -370,7 +369,7 @@ public class StratJournalTests
         Assert.Equal(("ARB", "1500m"), (e.Category, e.Checkpoint));
         Assert.Equal(new[] { "someone" }, e.Credits);
         Assert.Equal(new[] { "a-02", "a-03" }, e.Rooms);
-        Assert.Equal(new[] { new Section(10, "Jump", 7) }, e.Sections);
+        Assert.Equal(new[] { new Section(10, "Jump") }, e.Sections);
         Assert.Equal(("7", 0, "a-02"), (e.Area, e.Side, e.Room));
         Assert.Null(e.StartX);
         Assert.Empty(e.Errors);
@@ -665,7 +664,7 @@ public class StratJournalTests
             Assert.Null(error);
             Assert.False(changed);
             Assert.Equal("worked out", second[0].Chapter);
-            Assert.Equal(new[] { new Section(0, "Jump", 2) }, second[0].Sections);
+            Assert.Equal(new[] { new Section(0, "Jump") }, second[0].Sections);
 
             // a touched but the same keeps what was worked out; b changed is read again; c is new
             File.SetLastWriteTimeUtc(a, DateTime.UtcNow.AddMinutes(1));

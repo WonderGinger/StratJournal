@@ -117,9 +117,8 @@ public static class AnnotationKinds
     public static readonly IReadOnlySet<string> Header = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         { "Strat", "Tags", "Note", "Category", "Checkpoint", "Credit", "Date", "Room" };
 
-    /// Kinds planned for later phases: accepted now, so files that use them have no errors yet.
-    public static readonly IReadOnlySet<string> Planned = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        { "Prompt", "Setup", "Train", "TrainEnd", "Goal", "Fail", "Timing", "MaxFrames", "Sound", "Trail" };
+    /// Lines the timeline reads itself, about how the strat plays.
+    static readonly string[] Playback = { "Section", "Speed", "Pause", "Check" };
 
     static AnnotationKinds()
     {
@@ -128,14 +127,14 @@ public static class AnnotationKinds
     }
 
     public static AnnotationKind Get(string name) => Kinds.GetValueOrDefault(name);
-    public static IEnumerable<string> Names => Kinds.Keys;
+    public static IEnumerable<string> Names => Kinds.Keys.Concat(Playback);
 
     /// The annotation a line describes, with its duration as written (AnnotationTimeline works out the
-    /// frames). Null with errors when it's wrong; null without errors for header and planned kinds.
+    /// frames). Null with errors when it's wrong; null without errors for header kinds.
     public static Annotation Read(AnnotationLine line, string file, int lineNumber, int anchor, List<string> errors)
     {
         if (line.Error != null) { errors.Add(line.Error); return null; }
-        if (Header.Contains(line.Kind) || Planned.Contains(line.Kind)) return null;
+        if (Header.Contains(line.Kind)) return null;
         var kind = Get(line.Kind);
         if (kind == null) { errors.Add($"no annotation kind \"{line.Kind}\" (there's {string.Join(", ", Names)})"); return null; }
 

@@ -24,7 +24,7 @@ public class OuiStratJournal : Oui
     const float ListY = 310f, RowHeight = 46f, PageBottom = 960f;
     // the page has a rule printed across it at 110-116: the room's title sits above it, with the search box
     const float TitleY = SearchY + SearchHeight / 2f, PlaceY = 150f;
-    const float StratsY = 200f, LabelHeight = 44f, ChoiceHeight = 50f, LineHeight = 38f, PreviewHeight = 400f;
+    const float StratsY = 200f, LabelHeight = 44f, WatchHeight = 50f, LineHeight = 38f, PreviewHeight = 400f;
     // previews are decoded no bigger than this
     const int PreviewSize = 1280;
     const int ListRows = (int)((PageBottom - ListY) / RowHeight);
@@ -56,14 +56,15 @@ public class OuiStratJournal : Oui
     Zone zone = Zone.List;
     int filter, row = -1, scroll;
 
-    // the right half: the room, its strats, the chosen one's details and choices
+    // the right half: the room, its strats, the chosen one's details and Watch
     RoomStrats room;
     string roomPlace, roomTitle, stratTitle;
     List<string> labels = new();
     // "Author Mode" while it's on, drawn on the left page; null otherwise
     string authorMode;
     readonly List<string> lines = new();
-    readonly List<(string Label, Section? From)> choices = new();
+    // Watch's label, or null when the chosen strat can't be watched
+    string watch;
     int strat, right;
 
     // the chosen strat's preview: read and decoded away from the game's thread, shown once it's ready
@@ -296,14 +297,13 @@ public class OuiStratJournal : Oui
     }
 
     int LabelCount => room != null && room.Strats.Count > 1 ? room.Strats.Count : 0;
-    int RightCount => LabelCount + choices.Count;
+    int RightCount => LabelCount + (watch != null ? 1 : 0);
 
     void ShowStrat(int index)
     {
         strat = index;
         lines.Clear();
-        choices.Clear();
-        stratTitle = null;
+        stratTitle = watch = null;
         if (room == null) return;
         var e = room.Strats[index];
         SetPreview(PreviewFile(Path.GetDirectoryName(e.Path) ?? ""));
@@ -313,8 +313,7 @@ public class OuiStratJournal : Oui
             lines.AddRange(ActiveFont.FontSize.AutoNewline(about, (int)(PaneWidth / 0.5f)).Split('\n'));
         // a CelesteTAS this version can't play with: the reason in place of Watch
         if (!TasBridge.Works) { lines.AddRange(ActiveFont.FontSize.AutoNewline(Dialog.Clean(DialogIds.TasUnsupportedId), (int)(PaneWidth / 0.5f)).Split('\n')); return; }
-        choices.Add((Dialog.Clean(DialogIds.JournalWatchId), null));
-        foreach (var section in e.Sections) choices.Add(($"{Dialog.Clean(DialogIds.JournalWatchFromId)} {section.Name}", section));
+        watch = Dialog.Clean(DialogIds.JournalWatchId);
     }
 
     /// What a strat is, for someone learning it.
@@ -480,15 +479,11 @@ public class OuiStratJournal : Oui
             SetRight(LabelCount);
             Audio.Play(SFX.ui_main_button_select);
         }
-        else if (right - LabelCount < choices.Count && room != null)
+        else if (watch != null && StratJournalManager.Watch(room.Strats[strat]))
         {
-            var e = room.Strats[strat];
-            if (StratJournalManager.Watch(e, choices[right - LabelCount].From))
-            {
-                // the strat's console load leaves the overworld; SceneEnd tidies up
-                Audio.Play(SFX.ui_main_button_select);
-                Focused = false;
-            }
+            // the strat's console load leaves the overworld; SceneEnd tidies up
+            Audio.Play(SFX.ui_main_button_select);
+            Focused = false;
         }
     }
 
@@ -545,12 +540,12 @@ public class OuiStratJournal : Oui
     static bool Inside(Vector2 at, float x, float y, float width, float height) =>
         at.X >= x && at.X < x + width && at.Y >= y && at.Y < y + height;
 
-    // the centre of a right-half item: the strats' labels from the top, the choices from the bottom
+    // the centre of a right-half item: the strats' labels from the top, Watch at the bottom
     float RightItemY(int i) => i < LabelCount
         ? StratsY + LabelHeight * (i + 0.5f)
-        : PageBottom - ChoiceHeight * (choices.Count - (i - LabelCount) - 0.5f);
+        : PageBottom - WatchHeight * 0.5f;
 
-    float RightItemHeight(int i) => i < LabelCount ? LabelHeight : ChoiceHeight;
+    float RightItemHeight(int i) => i < LabelCount ? LabelHeight : WatchHeight;
 
     // ---- typing ----------------------------------------------------------------------------
 
@@ -725,19 +720,19 @@ public class OuiStratJournal : Oui
             Fit(stratTitle, page + new Vector2(RightX, y + 20f), 0.75f, PaneWidth, Ink);
             y += 60f;
         }
-        float choicesTop = PageBottom - ChoiceHeight * choices.Count - 20f;
+        float bottom = PageBottom - (watch != null ? WatchHeight : 0f) - 20f;
         foreach (string line in lines)
         {
-            if (y + LineHeight > choicesTop) break;
+            if (y + LineHeight > bottom) break;
             Fit(line, page + new Vector2(RightX, y + LineHeight / 2f), 0.5f, PaneWidth, Body);
             y += LineHeight;
         }
 
-        for (int i = 0; i < choices.Count; i++)
+        if (watch != null)
         {
-            var at = page + new Vector2(RightX, RightItemY(LabelCount + i));
-            if (zone == Zone.Right && right == LabelCount + i) Draw.Rect(at.X - 10f, at.Y - ChoiceHeight / 2f + 3f, PaneWidth + 20f, ChoiceHeight - 6f, Cursor);
-            Fit(choices[i].Label, at + new Vector2(10f, 0f), 0.6f, PaneWidth - 20f, Ink);
+            var at = page + new Vector2(RightX, RightItemY(LabelCount));
+            if (zone == Zone.Right && right == LabelCount) Draw.Rect(at.X - 10f, at.Y - WatchHeight / 2f + 3f, PaneWidth + 20f, WatchHeight - 6f, Cursor);
+            Fit(watch, at + new Vector2(10f, 0f), 0.6f, PaneWidth - 20f, Ink);
         }
     }
 

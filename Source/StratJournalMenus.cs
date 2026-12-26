@@ -8,7 +8,7 @@ using Monocle;
 namespace Celeste.Mod.StratJournal;
 
 /// The journal's Mod Options entries (flat: switches, Open Journal, authors' folders, key bindings), the page they
-/// and the quick menu's key open in a level, and each strat's page (Watch, Watch From, details).
+/// and the quick menu's key open in a level, and each strat's page (Watch, details).
 public static class StratJournalMenus
 {
     const int RoomsShown = 6;
@@ -210,7 +210,7 @@ public static class StratJournalMenus
 
     // ---- a strat's page ----------------------------------------------------------------
 
-    /// A strat's page: Watch, Watch From each section, and what the journal knows about it.
+    /// A strat's page: Watch, and what the journal knows about it.
     internal static void OpenStrat(Scene scene, JournalEntry entry, Action back, Action leaving = null)
     {
         var menu = new TextMenu();
@@ -220,12 +220,7 @@ public static class StratJournalMenus
 
         // a CelesteTAS this version can't play with: the reason in place of Watch
         if (!TasBridge.Works) menu.Add(new TextMenu.SubHeader(Dialog.Clean(DialogIds.TasUnsupportedId), false));
-        else
-        {
-            menu.Add(Button(Dialog.Clean(DialogIds.JournalWatchId), () => { if (StratJournalManager.Watch(entry)) leaving?.Invoke(); }));
-            foreach (var section in entry.Sections)
-                menu.Add(Button($"{Dialog.Clean(DialogIds.JournalWatchFromId)} {section.Name}", () => { if (StratJournalManager.Watch(entry, section)) leaving?.Invoke(); }));
-        }
+        else menu.Add(Button(Dialog.Clean(DialogIds.JournalWatchId), () => { if (StratJournalManager.Watch(entry)) leaving?.Invoke(); }));
 
         menu.Add(Button(Dialog.Clean(DialogIds.JournalBackId), () => { menu.RemoveSelf(); back(); }));
         menu.Selection = menu.Items.FindIndex(i => i.Hoverable && !i.Disabled);

@@ -4,7 +4,6 @@ SJ_ANNOTATIONS=                     Show Annotations
 SJ_PAUSED=                          Paused
 SJ_HERE=                            In This Room
 SJ_WATCH=                           Watch
-SJ_WATCH_FROM=                      Watch From
 SJ_BACK=                            Back
 SJ_CHAPTER=                         Chapter
 SJ_CATEGORY=                        Category

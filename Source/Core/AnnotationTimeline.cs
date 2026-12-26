@@ -17,7 +17,7 @@ public sealed record TasParse(IReadOnlyList<TasComment> Comments, int Frames, Fu
 
 /// `# @Section, name`: titles the part of the strat from its frame to the next section. (CelesteTAS
 /// labels aren't used for this: commented-out commands such as `#Invoke …` are labels too.)
-public readonly record struct Section(int Frame, string Name, int Line);
+public readonly record struct Section(int Frame, string Name);
 
 /// `# @Pause, seconds[, text]`: playback stops before the frame of the line below it for that long.
 public readonly record struct Pause(int Frame, float Seconds, string Text, string File, int Line);
@@ -122,8 +122,6 @@ public sealed class AnnotationTimeline
             }
             if (line.Error == null && line.Kind.Equals("Pause", StringComparison.OrdinalIgnoreCase))
             {
-                // a pause read twice (watching from a section) is one pause
-                if (pauses.Any(p => p.Frame == c.Frame && p.Line == c.Line && p.File == c.File)) continue;
                 float seconds = 0;
                 string pauseError = line.Options.Count > 0 ? "Pause takes seconds and maybe text, no options"
                     : line.Args.Count == 0 || !float.TryParse(line.Args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out seconds) || seconds <= 0 || seconds > MaxPause
@@ -145,8 +143,7 @@ public sealed class AnnotationTimeline
             {
                 string name = string.Join(line.Separator, line.Args).Trim();
                 if (name.Length == 0) errors.Add(new AnnotationError(c.File, c.Line, "Section needs a name"));
-                // a section read twice (watching from it) is one section
-                else if (!sections.Contains(new Section(c.Frame, name, c.Line))) sections.Add(new Section(c.Frame, name, c.Line));
+                else sections.Add(new Section(c.Frame, name));
                 continue;
             }
             lineErrors.Clear();

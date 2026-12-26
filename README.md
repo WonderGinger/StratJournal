@@ -203,7 +203,7 @@ These change how the strat plays when someone watches it.
 
 | Line | Arguments | What it does |
 |---|---|---|
-| `# @Section` | a name | Starts a part of the strat. Its name shows at the top while it plays, and the strat's page has a **Watch From** for each section. |
+| `# @Section` | a name | Starts a part of the strat. Its name shows at the top while it plays, and the playback bar has a mark where it starts. |
 | `# @Speed` | a number above 0 and below 5: `0.25` | Plays the lines below it at that speed, until the next `Speed` line (`# @Speed, 1` is normal again). The speed shows at the top ("0.25x"). From the journal, while its bar's "Auto timing" box is ticked: it is when watching starts, and the viewer pausing, stepping, seeking or picking a speed unticks it. In Studio, use CelesteTAS breakpoints (`***0.25`) instead. |
 | `# @Pause` | seconds (up to 60), then optional text | Stops before the line below it for that long, with "Paused", a filling bar and the text. One pause per frame. Like `Speed`, only from the journal, while "Auto timing" is ticked; Studio ignores it. |
 | `# @Check` | the text; `side=` and the timing options | Shows the text for the Frame Checker lines above the same input line: see below. |
@@ -212,12 +212,6 @@ These change how the strat plays when someone watches it.
 
 A strat's own CelesteTAS breakpoints (`***`) still work: when watched, it fast-forwards to them
 without stopping.
-
-### Planned kinds
-
-`Prompt`, `Setup`, `Train`, `TrainEnd`, `Goal`, `Fail`, `Timing`, `MaxFrames`, `Sound` and `Trail`
-are reserved for later features, such as practising a strat yourself. Lines with them aren't
-mistakes, but they don't do anything yet.
 
 ## Showing Frame Checker windows
 

@@ -214,10 +214,10 @@ public static class StratJournalManager
 
     // ---- watching --------------------------------------------------------------------
 
-    /// Copies a strat into the playback file and plays it through CelesteTAS: from its start at the
-    /// author's speeds, or from a section at the viewer's (it fast-forwards there first). Its console
-    /// load takes the game there, closing any menu. False when it can't start (said in a popup).
-    public static bool Watch(JournalEntry entry, Section? from = null)
+    /// Copies a strat into the playback file and plays it through CelesteTAS from its start, at the
+    /// author's speeds. Its console load takes the game there, closing any menu. False when it can't
+    /// start (said in a popup).
+    public static bool Watch(JournalEntry entry)
     {
         if (!TasBridge.Works) return false;
         if (!File.Exists(entry.Path)) { Say($"{entry.Path}: its file is gone"); return false; }
@@ -234,20 +234,15 @@ public static class StratJournalManager
             else variation = null;
         }
 
-        bool seekable = Seeking.CanSeek(scan);
-        int saveLine = seekable ? Seeking.SavePoint(scan).Line : 0;
-        // from a section, still with the author's timing after it
-        var plan = from is not Section section ? PlaybackPlan.FromStart(saveLine)
-            : seekable ? Seeking.Plan(scan, section.Frame, authorSpeeds: true)
-            : new PlaybackPlan { AuthorSpeeds = false, TargetLine = section.Line };
-        if (!WritePlayback(entry.Path, scan, plan)) return false;
+        int saveLine = Seeking.CanSeek(scan) ? Seeking.SavePoint(scan).Line : 0;
+        if (!WritePlayback(entry.Path, scan, PlaybackPlan.FromStart(saveLine))) return false;
 
         if (Watching == null && !SamePath(TasBridge.FilePath, PlaybackPath)) fileBefore = TasBridge.FilePath;
         (Watching, Variation) = (entry, variation);
         FindVariations();
         HasAuthorTiming = PlaybackFile.HasTiming(scan.Lines);
         GhostFrames.Begin(entry, variation);
-        PlaybackControls.Began(from?.Frame, plan.AuthorSpeeds, settle: Engine.Scene is Overworld);
+        PlaybackControls.Began(settle: Engine.Scene is Overworld);
         // not on Restart: the viewer may have hidden Frame Checker's overlay
         if (!again) imported = default;
         Restart();

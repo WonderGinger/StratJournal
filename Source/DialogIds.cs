@@ -7,7 +7,6 @@ public static class DialogIds
     public const string JournalPausedId = "SJ_PAUSED";
     public const string JournalHereId = "SJ_HERE";
     public const string JournalWatchId = "SJ_WATCH";
-    public const string JournalWatchFromId = "SJ_WATCH_FROM";
     public const string JournalBackId = "SJ_BACK";
     public const string JournalChapterId = "SJ_CHAPTER";
     public const string JournalCategoryId = "SJ_CATEGORY";

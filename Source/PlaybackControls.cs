@@ -11,8 +11,7 @@ namespace Celeste.Mod.StratJournal;
 /// - From the start, the strat plays at its author's `# @Speed`s and stops at their `# @Pause`s.
 ///   Pausing, stepping, seeking or picking a speed hands it to the viewer (ViewerMode), without
 ///   either, until Restart.
-/// - A watch begun in the overworld from the start settles on the level's first frame until the
-///   game runs steadily (a Watch From's seek fast-forwards through the load).
+/// - A watch begun in the overworld settles on the level's first frame until the game runs steadily.
 /// - Seeking writes the playback file again and plays it to the frame (PlaybackFile, Seeking).
 /// - Slower speeds keep CelesteTAS paused and advance a frame every 2nd, 4th or 8th update, as its
 ///   own fast-forward does while paused; 1x is plain running.
@@ -63,16 +62,14 @@ public static class PlaybackControls
     static bool playAfterSeek, mouseSaved, mouseWasVisible, settleOnArrival, settleSeen;
     static readonly Stopwatch seekClock = new(), updateClock = new();
 
-    /// A watch began: from the start (the author's speeds), or seeking to a section, then playing.
-    /// `settle`: it began in the overworld from the start, so it waits on the level's first frame
-    /// until the game catches up with the load.
-    public static void Began(int? seekTo, bool author, bool settle)
+    /// A watch began, from the start at the author's speeds. `settle`: it began in the overworld, so
+    /// it waits on the level's first frame until the game catches up with the load.
+    public static void Began(bool settle)
     {
         if (!mouseSaved) (mouseSaved, mouseWasVisible) = (true, Engine.Instance.IsMouseVisible);
-        (SpeedIndex, ViewerMode, Playing, StepBackPending, Dragging, Idle) = (0, !author, true, 0, false, 0);
-        (settleOnArrival, Settling) = (settle && seekTo == null, false);
+        (SpeedIndex, ViewerMode, Playing, StepBackPending, Dragging, Idle) = (0, false, true, 0, false, 0);
+        (settleOnArrival, Settling) = (settle, false);
         SeekingTo = null;
-        if (seekTo is int frame) Arriving(frame, play: true, author);
     }
 
     /// The toggle: the author's timing back from this frame (playing or paused as it was), or the
@@ -235,13 +232,10 @@ public static class PlaybackControls
     static void WaitForSeek(int target)
     {
         seekUpdates++;
-        // a strat with Read, Repeat or Play only seeks to a section's line, whose frame the journal
-        // can't know: there, pausing at the breakpoint is arriving
         bool restarted = TasBridge.Parses > parsesAtSeek;
-        // and not while CelesteTAS is still in the fast-forward's burst of updates: resuming there
+        // not while CelesteTAS is still in the fast-forward's burst of updates: resuming there
         // would play the rest of the burst at fast-forward speed
-        if (restarted && TasBridge.Running && TasBridge.Paused && TasBridge.PlaybackSpeed <= 1f
-            && (TasBridge.Played == target || !StratJournalManager.CanSeek))
+        if (restarted && TasBridge.Running && TasBridge.Paused && TasBridge.PlaybackSpeed <= 1f && TasBridge.Played == target)
         {
             Logger.Info(StratJournalManager.Tag, $"seek to frame {target}: {seekClock.ElapsedMilliseconds} ms, {seekUpdates} updates");
             SeekingTo = null;
@@ -249,7 +243,7 @@ public static class PlaybackControls
             if (playAfterSeek) Play();
         }
         // paused past the target (it played through), or never there: the viewer has it back
-        else if (restarted && TasBridge.Running && TasBridge.Paused && TasBridge.Played > target && StratJournalManager.CanSeek || seekUpdates > SeekTimeout)
+        else if (restarted && TasBridge.Running && TasBridge.Paused && TasBridge.Played > target || seekUpdates > SeekTimeout)
         {
             Logger.Warn(StratJournalManager.Tag, $"seek to frame {target} didn't arrive (at {TasBridge.Played})");
             SeekingTo = null;
