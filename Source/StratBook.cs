@@ -114,9 +114,33 @@ public class OuiStratJournal : Oui
     // set when a level is left for the book, until the overworld after it starts
     static bool openOnMainMenu;
 
+    // what the book showed when a strat was watched from it
+    sealed record Place(string Text, string Chapter, string Category, string Strat);
+    // the place to open the book at, once
+    static Place returnTo;
+
     /// Leaves the level as the pause menu's Save & Quit does (the session is saved, and it counts a
     /// death as that does), and opens the book on the overworld after it.
     public static void OpenFrom(Level level)
+    {
+        var session = level.Session;
+        session.InArea = true;
+        session.Deaths++;
+        session.DeathsInCurrentLevel++;
+        SaveData.Instance.AddDeath(session.Area);
+        Leave(level);
+    }
+
+    /// Leaves the level a strat was watched in, and opens the book where it was. The level is paused
+    /// from here on.
+    static void ReturnFrom(Level level, Place place)
+    {
+        returnTo = place;
+        level.Paused = true;
+        Leave(level);
+    }
+
+    static void Leave(Level level)
     {
         openOnMainMenu = true;
         // as Save & Quit does, so a slowed moment (a cutscene's) doesn't carry over to the overworld
@@ -125,12 +149,7 @@ public class OuiStratJournal : Oui
 #pragma warning restore CS0618
         Audio.SetMusic(null);
         Audio.BusStopAll("bus:/gameplay_sfx", immediate: true);
-        var session = level.Session;
-        session.InArea = true;
-        session.Deaths++;
-        session.DeathsInCurrentLevel++;
-        SaveData.Instance.AddDeath(session.Area);
-        level.DoScreenWipe(false, () => Engine.Scene = new LevelExit(LevelExit.Mode.SaveAndQuit, session, level.HiresSnow), hiresSnow: true);
+        level.DoScreenWipe(false, () => Engine.Scene = new LevelExit(LevelExit.Mode.SaveAndQuit, level.Session, level.HiresSnow), hiresSnow: true);
         foreach (LevelEndingHook hook in level.Tracker.GetComponents<LevelEndingHook>())
             hook.OnEnd?.Invoke();
     }
@@ -161,9 +180,12 @@ public class OuiStratJournal : Oui
         all = StratJournalManager.Entries;
         fetchWaited = StratFetch.Busy;
         authorMode = StratJournalManager.AuthorMode ? Dialog.Clean(DialogIds.AuthorModeId) : null;
+        if (returnTo is { } place) (query.Text, query.Chapter, query.Category) = (text = place.Text, place.Chapter, place.Category);
         BuildFilters();
         Refresh();
         zone = row >= 0 ? Zone.List : Zone.Search;
+        if (returnTo != null) Choose(returnTo.Strat);
+        returnTo = null;
 
         open = true;
         mouseWasVisible = Engine.Instance.IsMouseVisible;
@@ -294,6 +316,18 @@ public class OuiStratJournal : Oui
         else labels = new List<string>();
         right = 0;
         ShowStrat(0);
+    }
+
+    // a strat by its path, with the cursor on its Watch, when it's listed
+    void Choose(string path)
+    {
+        int at = rows.FindIndex(r => r.Room != null && r.Room.Strats.Any(e => e.Path == path));
+        if (at < 0) return;
+        row = at;
+        ShowRow();
+        ShowStrat(room.Strats.FindIndex(e => e.Path == path));
+        zone = Zone.Right;
+        SetRight(LabelCount);
     }
 
     int LabelCount => room != null && room.Strats.Count > 1 ? room.Strats.Count : 0;
@@ -479,12 +513,19 @@ public class OuiStratJournal : Oui
             SetRight(LabelCount);
             Audio.Play(SFX.ui_main_button_select);
         }
-        else if (watch != null && StratJournalManager.Watch(room.Strats[strat]))
+        else if (watch != null && StratJournalManager.Watch(room.Strats[strat], Return()))
         {
             // the strat's console load leaves the overworld; SceneEnd tidies up
             Audio.Play(SFX.ui_main_button_select);
             Focused = false;
         }
+    }
+
+    // from the level the chosen strat plays in, back to this page
+    Action<Level> Return()
+    {
+        var place = new Place(text, query.Chapter, query.Category, room.Strats[strat].Path);
+        return level => ReturnFrom(level, place);
     }
 
     // ---- the mouse ---------------------------------------------------------------------------

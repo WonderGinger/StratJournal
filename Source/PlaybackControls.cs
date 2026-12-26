@@ -107,7 +107,7 @@ public static class PlaybackControls
         // a single key it goes after them, so a key they share stays theirs
         if (SeekingTo == null && RealInput.ComboPressed(settings.PlaybackPlayFromHere, atLeast: 2)) { StratJournalManager.PlayFromHere(); return; }
         // Stop and Restart work while a seek is on its way too
-        if (RealInput.Pressed(settings.PlaybackStop) || RealInput.KeyPressed(Keys.Escape)) { StratJournalManager.StopWatching(); return; }
+        if (RealInput.Pressed(settings.PlaybackStop) || RealInput.KeyPressed(Keys.Escape)) { StratJournalManager.Stop(); return; }
         if (RealInput.Pressed(settings.PlaybackRestart)) { StratJournalManager.Watch(StratJournalManager.Watching); return; }
         if (SeekingTo == null && RealInput.ComboPressed(settings.PlaybackPlayFromHere)) { StratJournalManager.PlayFromHere(); return; }
 

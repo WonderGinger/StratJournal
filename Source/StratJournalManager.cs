@@ -48,6 +48,9 @@ public static class StratJournalManager
     static bool sawRunning;
     static int startFrames;
     static string shownErrors;
+    // where the viewer's Stop goes from the level (back to the book), or null to stay in it; and the
+    // same once stopped, until there's a level to leave (it was still loading)
+    static Action<Level> afterStop, leaving;
     // the last Frame Checker export read, by its path and stamp
     static (string Path, long Stamp, FrameCheckerRun Run) results;
 
@@ -215,9 +218,10 @@ public static class StratJournalManager
     // ---- watching --------------------------------------------------------------------
 
     /// Copies a strat into the playback file and plays it through CelesteTAS from its start, at the
-    /// author's speeds. Its console load takes the game there, closing any menu. False when it can't
+    /// author's speeds. Its console load takes the game there, closing any menu. `then` leaves the
+    /// level once the viewer stops watching (Stop); without it they stay there. False when it can't
     /// start (said in a popup).
-    public static bool Watch(JournalEntry entry)
+    public static bool Watch(JournalEntry entry, Action<Level> then = null)
     {
         if (!TasBridge.Works) return false;
         if (!File.Exists(entry.Path)) { Say($"{entry.Path}: its file is gone"); return false; }
@@ -244,7 +248,8 @@ public static class StratJournalManager
         GhostFrames.Begin(entry, variation);
         PlaybackControls.Began(settle: Engine.Scene is Overworld);
         // not on Restart: the viewer may have hidden Frame Checker's overlay
-        if (!again) imported = default;
+        if (!again) (imported, afterStop) = (default, then);
+        leaving = null;
         Restart();
         return true;
     }
@@ -312,6 +317,19 @@ public static class StratJournalManager
         StopWatching(stopTas: false);
     }
 
+    /// The viewer's Stop: ends the watch and goes back to where it began, before the level updates
+    /// with their input.
+    public static void Stop()
+    {
+        if (afterStop is not { } leave) { StopWatching(); return; }
+        TasBridge.StopThen(() =>
+        {
+            if (Engine.Scene is Level level) leave(level);
+            else leaving = leave;
+        });
+        StopWatching(stopTas: false);
+    }
+
     public static void StopWatching(bool stopTas = true)
     {
         if (Watching == null) return;
@@ -319,6 +337,7 @@ public static class StratJournalManager
         Watching = null;
         Variation = null;
         Variations = null;
+        afterStop = null;
         PlaybackControls.Ended();
         if (fileBefore != null) TasBridge.GiveBack(fileBefore, PlaybackPath);
         fileBefore = null;
@@ -331,6 +350,7 @@ public static class StratJournalManager
         RealInput.Update();
         QuickMenu.Update();
         UpdatePause();
+        if (leaving is { } leave && Engine.Scene is Level loaded) { leaving = null; leave(loaded); }
         if (Watching == null) return;
         PlaybackControls.Update();
         // a restart (Restart, a seek) stops the run before it starts the new one
