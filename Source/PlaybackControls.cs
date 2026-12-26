@@ -216,7 +216,8 @@ public static class PlaybackControls
     static bool Seek(TasScan scan, int frame, bool play, bool author)
     {
         if (scan == null) return false;
-        frame = Math.Clamp(frame, 0, scan.TotalFrames);
+        // CelesteTAS can't stop before the first frame: it would play to the end
+        frame = Math.Clamp(frame, 1, scan.TotalFrames);
         if (!StratJournalManager.SeekTo(scan, frame, author)) return false;
         Arriving(frame, play, author);
         return true;
@@ -255,8 +256,12 @@ public static class PlaybackControls
     {
         if (!Pacing || StratJournalManager.Pausing != null) return;
         if (TasBridge.Played >= TasBridge.TotalFrames) { Playing = false; return; }
+        // the update the frame plays in counts too
+        paceCount++;
         if (!TasBridge.Paused) { TasBridge.Pause(); return; }
-        if (++paceCount % (1 << SpeedIndex) == 0) TasBridge.Advance();
+        if (paceCount < 1 << SpeedIndex) return;
+        paceCount = 0;
+        TasBridge.Advance();
     }
 
     static void UpdateMouse()
@@ -289,8 +294,8 @@ public static class PlaybackControls
     public static int FrameAt(float x)
     {
         var track = Track;
-        if (track.Width <= 0) return 0;
+        if (track.Width <= 0) return 1;
         float along = Math.Clamp((x - track.Left) / track.Width, 0f, 1f);
-        return (int)MathF.Round(along * TasBridge.TotalFrames);
+        return Math.Max(1, (int)MathF.Round(along * TasBridge.TotalFrames));
     }
 }

@@ -98,6 +98,9 @@ public sealed class PlaybackFile
         // above an input line start the stretch below it)
         float speed = 1f, above = 1f;
         bool breakpoints = false;
+        // one of the author's since the last input: a speed's on the same frame would take its place,
+        // and the frames above would play instead of fast-forwarding
+        bool authors = false;
         bool seeking = plan.TargetLine > 0;
         // with the author's speeds after it, the target is a forced stop: otherwise only the last
         // breakpoint stops, and the speeds above it would slow the fast-forward
@@ -121,7 +124,7 @@ public sealed class PlaybackFile
             bool author = plan.AuthorSpeeds && !(seeking && number <= plan.TargetLine);
             if (Speed(lines[i]) is float next)
             {
-                if (author) { Add(Breakpoint(speed), number); breakpoints = true; }
+                if (author && !authors) { Add(Breakpoint(speed), number); breakpoints = true; }
                 else Add("", number);
                 speed = next;
             }
@@ -129,7 +132,7 @@ public sealed class PlaybackFile
             {
                 // a forced stop would also override the speeds above it, and the savestates are
                 // the journal's (one of the author's would be loaded on every start)
-                if (author) { Add(AuthorBreakpoint.Replace(trimmed, "***"), number); breakpoints = true; }
+                if (author) { Add(AuthorBreakpoint.Replace(trimmed, "***"), number); breakpoints = authors = true; }
                 else Add("", number);
             }
             else if (split)
@@ -145,7 +148,7 @@ public sealed class PlaybackFile
             // there, and writes the time into this file
             else if (TimeCommand.IsMatch(trimmed)) Add("", number);
             else Add(Line(lines[i], folder), number);
-            if (trimmed.Length > 0 && trimmed[0] != '#' && !trimmed.StartsWith("***")) above = speed;
+            if (trimmed.Length > 0 && trimmed[0] != '#' && !trimmed.StartsWith("***")) (above, authors) = (speed, false);
         }
         if (seeking && plan.TargetLine > lines.Length) Add("***", 0);
         else if (plan.AuthorSpeeds && breakpoints) Add(Breakpoint(speed), 0);

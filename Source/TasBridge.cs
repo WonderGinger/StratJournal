@@ -99,7 +99,12 @@ public static class TasBridge
         public static bool Playing => TasManager.CurrState == TasManager.State.Running;
         public static bool FastForwarding => TasManager.FastForwarding;
         public static void Pause() => TasManager.NextState = TasManager.State.Paused;
-        public static void Resume() => TasManager.NextState = TasManager.State.Running;
+        public static void Resume()
+        {
+            // after a frame advance CelesteTAS pauses whatever NextState says, unless it's running
+            if (TasManager.CurrState == TasManager.State.FrameAdvance) TasManager.CurrState = TasManager.State.Running;
+            TasManager.NextState = TasManager.State.Running;
+        }
         public static void Advance() => TasManager.NextState = TasManager.State.FrameAdvance;
         public static int Played => TasManager.Controller.CurrentFrameInTas;
         public static float PlaybackSpeed => TasManager.PlaybackSpeed;
