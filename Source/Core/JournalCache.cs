@@ -105,6 +105,6 @@ public static class JournalCache
         var info = new FileInfo(path);
         // a new or changed Frame Checker run counts as a change too
         return info.Exists && info.Length == old.Size && info.LastWriteTimeUtc == old.Modified
-            && JournalIndex.ResultsStamp(path) == old.ResultsStamp;
+            && StratResults.StampOf(path) == old.ResultsStamp;
     }
 }

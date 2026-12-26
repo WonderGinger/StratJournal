@@ -24,7 +24,7 @@ public readonly record struct Pause(int Frame, float Seconds, string Text, strin
 
 public readonly record struct AnnotationError(string File, int Line, string Message)
 {
-    public override string ToString() => $"{Path.GetFileName(File)} line {Line}: {Message}";
+    public override string ToString() => $"{Path.GetFileName(File)}{(Line > 0 ? $" line {Line}" : "")}: {Message}";
 }
 
 /// A TAS's annotations with the frames each shows on. Built once per parse, asked once per frame.
@@ -71,8 +71,8 @@ public sealed class AnnotationTimeline
     /// Longer pauses are surely a typo.
     public const float MaxPause = 60f;
 
-    /// Reads the annotations among a TAS's comments. results gives the Frame Checker export that
-    /// belongs to a file, or null, to place `# @Check`s by.
+    /// Reads the annotations among a TAS's comments. results gives the Frame Checker results
+    /// that fit a file (StratResults), or null, to place `# @Check`s by.
     public static AnnotationTimeline Build(TasParse parse, Func<string, FrameCheckerRun> results = null)
     {
         var (comments, totalFrames, lineLength, fileLines) = parse;
@@ -201,8 +201,7 @@ public sealed class AnnotationTimeline
     static FrameWindow Window(FrameCheckerRun run, IReadOnlyList<string> lines, int line, out string problem)
     {
         var ranges = FrameCheckerRun.RangesIn(lines);
-        problem = run.Mismatch(ranges) is { } mismatch ? $"the Frame Checker results don't fit: {mismatch}" : null;
-        if (problem != null) return null;
+        problem = null;
         var targets = ranges.Select(r => FrameCheckerLines.Target(lines, r.Line)).ToList();
         int index = targets.FindIndex(t => t?.Line == line);
         if (index < 0) { problem = "window needs a # range: line for the same input line"; return null; }

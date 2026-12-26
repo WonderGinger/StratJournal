@@ -932,6 +932,95 @@ public class StratJournalTests
         }
     }
 
+    static TasScan Scan(params string[] lines) => TasScan.Read("strat.tas", string.Join("\n", lines));
+
+    [Theory]
+    [InlineData("console load 4 c-09", null)]
+    [InlineData("console load Celeste/4-GoldenRidge c-09", null)]
+    [InlineData("console hard 4 c-09", "experiment.csv doesn't fit: it's for side A, the strat is on side B")]
+    [InlineData("console load 5 c-09", "experiment.csv doesn't fit: it's for Celeste/4-GoldenRidge, the strat loads 5")]
+    [InlineData("console load Me/Map/1 c-09", "experiment.csv doesn't fit: it's for Celeste/4-GoldenRidge, the strat loads Me/Map/1")]
+    [InlineData("console load 10", "experiment.csv doesn't fit: it's for Celeste/4-GoldenRidge, the strat loads 10")]
+    // a file another one Reads says neither
+    [InlineData("", null)]
+    public void ResultsFitTheChapterAndSideTheStratLoads(string load, string problem)
+    {
+        var fit = StratResults.Parse(Export(13, 14, "R,Z", 13, 14)).For(Scan(Strat.Skip(1).Prepend(load).ToArray()));
+        Assert.Equal(problem, fit.Problem);
+        Assert.Equal(problem == null, fit.Run != null);
+    }
+
+    [Fact]
+    public void ResultsThatDontFitGiveNothingButTheReason()
+    {
+        const string durations = "TrialID,6,10\n0,13,17\n1,14,16\n";
+        var results = StratResults.Parse(Export(13, 14, "R,Z", 13, 14), durations);
+        var fit = results.For(Scan(Strat));
+        Assert.Null(fit.Problem);
+        Assert.Equal((2, 2), (fit.Run.Trials.Count, fit.Durations.Trials.Count));
+
+        // a changed range, then a changed key: neither the results nor the durations
+        foreach (var (from, to) in new[] { ("13..14", "13..15"), ("  13,R,Z", "  13,R,J") })
+        {
+            var changed = results.For(Scan(Strat.Select(l => l.Replace(from, to)).ToArray()));
+            Assert.StartsWith("experiment.csv doesn't fit: range 1 is", changed.Problem);
+            Assert.Equal((null, null), (changed.Run, changed.Durations));
+        }
+
+        // durations that don't fit leave the results
+        var without = StratResults.Parse(Export(13, 14, "R,Z", 13, 14), "TrialID,6,9\n0,13,17\n1,14,16\n").For(Scan(Strat));
+        Assert.StartsWith("experiment_durations.csv doesn't fit: its lines (6, 9)", without.Problem);
+        Assert.NotNull(without.Run);
+        Assert.Null(without.Durations);
+
+        // a trial's lines still fit, so another can be picked from it
+        Assert.Null(results.For(Scan(fit.Durations.Apply(Strat, 1))).Problem);
+
+        Assert.Equal("experiment.csv doesn't fit: not a Frame Checker export", StratResults.Parse("nonsense").For(Scan(Strat)).Problem);
+    }
+
+    [Fact]
+    public void ListingAndPlayingJudgeTheSameFiles()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "sj-results-" + Guid.NewGuid().ToString("N"));
+        string strat = Path.Combine(root, "strat.tas"), csv = Path.Combine(root, StratResults.FileName);
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllLines(strat, Strat);
+            Assert.Equal(0, StratResults.StampOf(strat));
+            Assert.Equal((null, null), (StratResults.Beside(strat).Path, StratResults.Beside(strat).For(Scan(Strat)).Problem));
+
+            // the B-side's: a mistake either way, though the file is there for Frame Checker to draw
+            File.WriteAllText(csv, Export(13, 14, "R,Z", 13).Replace("AreaMode=0", "AreaMode=1"));
+            var beside = StratResults.Beside(strat);
+            string problem = beside.For(Scan(Strat)).Problem;
+            Assert.Contains("it's for side B", problem);
+            Assert.Contains(problem, JournalIndex.Read(strat, "").Errors);
+            Assert.Equal((csv, StratResults.StampOf(strat)), (beside.Path, beside.Stamp));
+
+            // in use by another program: said, and read again next time
+            using (File.Open(csv, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                beside = StratResults.Beside(strat);
+                Assert.StartsWith("couldn't read its Frame Checker results", beside.For(Scan(Strat)).Problem);
+                Assert.NotEqual(StratResults.StampOf(strat), beside.Stamp);
+            }
+
+            // two strats there: it's neither's, and Frame Checker isn't given it
+            long alone = StratResults.StampOf(strat);
+            File.WriteAllLines(Path.Combine(root, "other.tas"), Strat);
+            Assert.NotEqual(alone, StratResults.StampOf(strat));
+            beside = StratResults.Beside(strat);
+            Assert.Equal("experiment.csv is in a folder with more than one strat", beside.For(Scan(Strat)).Problem);
+            Assert.Null(beside.Path);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Fact]
     public void DurationsFitTheStratAndPlayEachTrial()
     {
@@ -1005,8 +1094,6 @@ public class StratJournalTests
         Assert.Null(durations.Mismatch(none, run));
         Assert.Equal(strat, durations.Apply(none, 1));
 
-        // a strat whose ranges changed since no longer fits
-        Assert.Contains("experiment.csv doesn't fit", durations.Mismatch(strat.Prepend("  2,R").Prepend("# range: 1..2").ToArray(), run));
     }
 
     [Fact]
@@ -1057,7 +1144,7 @@ public class StratJournalTests
     static AnnotationTimeline WindowTimeline(string csv, params string[] lines)
     {
         var scan = TasScan.Read("strat.tas", string.Join("\n", lines));
-        var run = csv == null ? null : FrameCheckerRun.Parse(csv, out _);
+        var run = csv == null ? null : StratResults.Parse(csv).For(scan).Run;
         return AnnotationTimeline.Build(scan.Parse, _ => run);
     }
 
@@ -1087,8 +1174,10 @@ public class StratJournalTests
         Assert.Equal("jump", bare.Annotations[0].Text);
         Assert.Null(bare.Annotations[0].Window);
 
-        // results for other ranges; a check with no range needs none
-        Assert.Contains("don't fit: it varied 1 lines, the strat has 2", WindowTimeline(Export(13, 14, "R,Z", 13), WindowStrat).Errors[0].Message);
+        // as with results that don't fit; a check with no range needs none
+        var other = WindowTimeline(Export(13, 14, "R,Z", 13), WindowStrat);
+        Assert.Empty(other.Errors);
+        Assert.Null(other.Annotations[0].Window);
         var untilOnly = WindowTimeline(null, "#@ Check, x", "# until: WallR", "   5,R");
         Assert.Empty(untilOnly.Errors);
         Assert.False(untilOnly.RangeWithoutResults);

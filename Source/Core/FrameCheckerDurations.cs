@@ -40,16 +40,15 @@ public sealed class FrameCheckerDurations
         return durations;
     }
 
-    /// Why these durations don't belong to a strat with these lines and results, or null when they
-    /// do: results that fit the strat, the same varied lines, the same trials, and each trial's
-    /// range frames its values there.
+    /// Why these durations don't belong to a strat with these lines and the results that fit it, or
+    /// null when they do: the same varied lines, the same trials, and each trial's range frames its
+    /// values there.
     public string Mismatch(IReadOnlyList<string> lines, FrameCheckerRun run)
     {
-        if (run.Mismatch(FrameCheckerRun.RangesIn(lines)) is { } results) return $"{JournalIndex.ResultsFile} doesn't fit: {results}";
         var varied = VariedLines(lines);
         if (!varied.SetEquals(Lines))
             return $"its lines ({string.Join(", ", Lines)}) aren't the strat's range and until lines ({string.Join(", ", varied.OrderBy(l => l))})";
-        if (!run.Trials.Select(t => t.Id).ToHashSet().SetEquals(Trials.Keys)) return $"it has {Trials.Count} trials, {JournalIndex.ResultsFile} has {run.Trials.Count}";
+        if (!run.Trials.Select(t => t.Id).ToHashSet().SetEquals(Trials.Keys)) return $"it has {Trials.Count} trials, {StratResults.FileName} has {run.Trials.Count}";
         var ranges = RangeLines(lines);
         for (int range = 0; range < ranges.Count; range++)
         {
@@ -58,7 +57,7 @@ public sealed class FrameCheckerDurations
             if (column < 0) return $"line {ranges[range]} isn't an input line";
             foreach (var trial in run.Trials)
                 if (Trials[trial.Id][column] != trial.Ends[range].Value)
-                    return $"trial {trial.Id} has {Trials[trial.Id][column]} frames on line {ranges[range]}, {JournalIndex.ResultsFile} has {trial.Ends[range].Value}";
+                    return $"trial {trial.Id} has {Trials[trial.Id][column]} frames on line {ranges[range]}, {StratResults.FileName} has {trial.Ends[range].Value}";
         }
         return null;
     }

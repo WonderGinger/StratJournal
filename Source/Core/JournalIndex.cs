@@ -66,8 +66,7 @@ public sealed class JournalEntry
     /// Its path, when it's there and fits the strat.
     public string Results { get; set; }
     public int ResultsTrials { get; set; }
-    /// experiment.csv's and experiment_durations.csv's sizes and times folded together, to notice
-    /// a new one; 0 without experiment.csv, UnreadStamp when they couldn't be read.
+    /// The stamp of the results it was read with (StratResults), to notice new ones.
     public long ResultsStamp { get; set; }
     /// The path of experiment_durations.csv beside it, when it fits the strat and its results: its
     /// trials can be watched as variations.
@@ -93,10 +92,6 @@ public sealed class JournalEntry
 public static class JournalIndex
 {
     public const long MaxFileSize = 4 << 20;
-    /// The Frame Checker export published with a strat, beside its .tas (one strat per folder).
-    public const string ResultsFile = "experiment.csv";
-    // no files' stamp, so they're read again next time
-    const long UnreadStamp = -1;
     // a day, a month or a year
     static readonly string[] DateFormats = { "yyyy-MM-dd", "yyyy-MM", "yyyy" };
 
@@ -134,10 +129,16 @@ public static class JournalIndex
                 return new JournalEntry { Path = path, Folder = folder, Size = info.Length, Modified = info.LastWriteTimeUtc, ReadError = "too big for a strat" };
             byte[] bytes = File.ReadAllBytes(path);
             string text = Text(bytes);
-            var entry = Parse(text, path, folder);
-            AttachResults(entry, text.Replace("\r\n", "\n").Split('\n'));
-            if (entry.WantsResults && entry.ResultsStamp == 0)
-                entry.Errors.Add($"a # @Check on a # range: line is placed by the Frame Checker results: put the export ({ResultsFile}) beside the strat");
+            var scan = TasScan.Read(path, text);
+            var entry = Parse(scan, path, folder);
+            var results = StratResults.Beside(path);
+            var fit = results.For(scan);
+            entry.ResultsStamp = results.Stamp;
+            if (fit.Problem != null) entry.Errors.Add(fit.Problem);
+            if (fit.Run != null) (entry.Results, entry.ResultsTrials) = (results.Path, fit.Run.Trials.Count);
+            if (fit.Durations != null) entry.Durations = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path) ?? "", FrameCheckerDurations.FileName);
+            if (entry.WantsResults && results.Stamp == 0)
+                entry.Errors.Add($"a # @Check on a # range: line is placed by the Frame Checker results: put the export ({StratResults.FileName}) beside the strat");
             entry.Size = info.Length;
             entry.Modified = info.LastWriteTimeUtc;
             entry.Hash = Hash(bytes);
@@ -158,9 +159,10 @@ public static class JournalIndex
         return reader.ReadToEnd();
     }
 
-    public static JournalEntry Parse(string text, string path, string folder = "")
+    public static JournalEntry Parse(string text, string path, string folder = "") => Parse(TasScan.Read(path, text), path, folder);
+
+    static JournalEntry Parse(TasScan scan, string path, string folder)
     {
-        var scan = TasScan.Read(path, text);
         var entry = new JournalEntry
         {
             Path = path, Folder = folder,
@@ -223,51 +225,5 @@ public static class JournalIndex
         entry.Sections.AddRange(timeline.Sections);
         entry.Errors.AddRange(timeline.Errors.Select(e => $"line {e.Line}: {e.Message}"));
         return entry;
-    }
-
-
-    public static long ResultsStamp(string stratPath)
-    {
-        string folder = System.IO.Path.GetDirectoryName(stratPath) ?? "";
-        var csv = new FileInfo(System.IO.Path.Combine(folder, ResultsFile));
-        if (!csv.Exists) return 0;
-        var durations = new FileInfo(System.IO.Path.Combine(folder, FrameCheckerDurations.FileName));
-        long stamp = csv.LastWriteTimeUtc.Ticks ^ (csv.Length << 40);
-        return durations.Exists ? stamp ^ (durations.LastWriteTimeUtc.Ticks << 1) ^ (durations.Length << 48) : stamp;
-    }
-
-    /// The experiment.csv beside the strat, when it fits: the folder holds only this strat, and the
-    /// export's side and ranges match the strat's. A problem is a mistake of the strat's, which is
-    /// still listed.
-    static void AttachResults(JournalEntry entry, string[] lines)
-    {
-        try { ReadResults(entry, lines); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // open in another program, say
-            entry.Errors.Add($"couldn't read its Frame Checker results: {e.Message}");
-            entry.ResultsStamp = UnreadStamp;
-        }
-    }
-
-    static void ReadResults(JournalEntry entry, string[] lines)
-    {
-        entry.ResultsStamp = ResultsStamp(entry.Path);
-        if (entry.ResultsStamp == 0) return;
-        string folder = System.IO.Path.GetDirectoryName(entry.Path) ?? "";
-        if (Directory.GetFiles(folder, "*.tas").Length > 1) { entry.Errors.Add($"{ResultsFile} is in a folder with more than one strat"); return; }
-        var run = FrameCheckerRun.Parse(File.ReadAllText(System.IO.Path.Combine(folder, ResultsFile)), out string error);
-        string problem = error ?? (run.AreaMode != entry.Side ? $"it's for side {"ABC"[Math.Clamp(run.AreaMode, 0, 2)]}" : run.Mismatch(FrameCheckerRun.RangesIn(lines)));
-        if (problem != null) { entry.Errors.Add($"{ResultsFile} doesn't fit: {problem}"); return; }
-        entry.Results = System.IO.Path.Combine(folder, ResultsFile);
-        entry.ResultsTrials = run.Trials.Count;
-
-        // the durations Frame Checker writes beside the export: each trial's frames, to watch it
-        string path = System.IO.Path.Combine(folder, FrameCheckerDurations.FileName);
-        if (!File.Exists(path)) return;
-        var durations = FrameCheckerDurations.Parse(File.ReadAllText(path), out error);
-        problem = error ?? durations.Mismatch(lines, run);
-        if (problem != null) entry.Errors.Add($"{FrameCheckerDurations.FileName} doesn't fit: {problem}");
-        else entry.Durations = path;
     }
 }

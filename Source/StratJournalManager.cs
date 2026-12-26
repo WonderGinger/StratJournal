@@ -17,7 +17,7 @@ public static class StratJournalManager
 {
     public const string Tag = "StratJournal";
     const string PopupId = "StratJournal";
-    const int StartTimeout = 600, ErrorsShown = 8;
+    const int StartTimeout = 600, ErrorsShown = 8, PopupLength = 65;
 
     static StratJournalSettings Settings => StratJournalModule.Settings;
 
@@ -51,8 +51,8 @@ public static class StratJournalManager
     // where the viewer's Stop goes from the level (back to the book), or null to stay in it; and the
     // same once stopped, until there's a level to leave (it was still loading)
     static Action<Level> afterStop, leaving;
-    // the last Frame Checker export read, by its path and stamp
-    static (string Path, long Stamp, FrameCheckerRun Run) results;
+    // the Frame Checker results last read, and whose they are
+    static (string Strat, StratResults Results) read;
 
     public static void Load()
     {
@@ -234,7 +234,7 @@ public static class StratJournalManager
         int? variation = again ? Variation : null;
         if (variation is int trial)
         {
-            if (Varied(entry, scan.Lines, trial) is { } lines) scan = TasScan.Read(entry.Path, string.Join("\n", lines));
+            if (Varied(entry, scan, trial) is { } lines) scan = TasScan.Read(entry.Path, string.Join("\n", lines));
             else variation = null;
         }
 
@@ -422,7 +422,11 @@ public static class StratJournalManager
     /// trial can be watched. Looked up when a watch starts and after each parse.
     public static FrameCheckerRun Variations { get; private set; }
 
-    static void FindVariations() => Variations = Watching?.Durations != null ? ResultsFor(playback?.Strat) : null;
+    static void FindVariations()
+    {
+        var fit = Watching == null ? default : ResultsOf(playback.Strat).For(playback.Scan);
+        Variations = fit.Durations != null ? fit.Run : null;
+    }
 
     /// The values the strat being watched plays on its `# range:` lines, in order.
     public static List<int> PlayingValues()
@@ -439,7 +443,7 @@ public static class StratJournalManager
         if (Watching == null || Variations is not { } run || !CanSeek) return false;
         var current = PlayingValues();
         if (range < current.Count && current[range] == value) return false;
-        if (run.Pick(current, range, value) is not int trial || Varied(Watching, playback.Scan.Lines, trial) is not { } lines) return false;
+        if (run.Pick(current, range, value) is not int trial || Varied(Watching, playback.Scan, trial) is not { } lines) return false;
         var scan = TasScan.Read(playback.Strat, string.Join("\n", lines));
         int same = playback.Scan.SameUntil(scan);
         if (!PlaybackControls.Refresh(scan)) return false;
@@ -449,17 +453,11 @@ public static class StratJournalManager
     }
 
     // a strat's lines played as one of its trials, or null when its durations no longer fit
-    static string[] Varied(JournalEntry entry, string[] lines, int trial)
+    static string[] Varied(JournalEntry entry, TasScan scan, int trial)
     {
-        if (entry.Durations is not string path || ResultsFor(entry.Path) is not { } run) return null;
-        try
-        {
-            var durations = FrameCheckerDurations.Parse(File.ReadAllText(path), out string error);
-            string problem = error ?? durations.Mismatch(lines, run);
-            if (problem == null && durations.Trials.ContainsKey(trial)) return durations.Apply(lines, trial);
-            Logger.Warn(Tag, $"{path} doesn't fit: {problem ?? $"no trial {trial}"}");
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Logger.Warn(Tag, $"can't read {path}: {e.Message}"); }
+        var fit = ResultsOf(entry.Path).For(scan);
+        if (fit.Durations?.Trials.ContainsKey(trial) == true) return fit.Durations.Apply(scan.Lines, trial);
+        Logger.Warn(Tag, $"{entry.Path}: {fit.Problem ?? $"no trial {trial}"}");
         return null;
     }
 
@@ -469,58 +467,62 @@ public static class StratJournalManager
     static void RebuildTimeline()
     {
         var parse = TasBridge.Parse();
-        if (playback != null && string.Equals(TasBridge.FilePath, PlaybackPath, StringComparison.OrdinalIgnoreCase))
+        string file = TasBridge.FilePath;
+        if (playback != null && string.Equals(file, PlaybackPath, StringComparison.OrdinalIgnoreCase))
         {
+            file = playback.Strat;
             FindVariations();
             parse = playback.AsStrat(parse);
         }
-        var timeline = parse.Frames == 0 ? AnnotationTimeline.Empty : AnnotationTimeline.Build(parse, ResultsFor);
-        var errors = timeline.Errors;
+        Timeline = AnnotationTimeline.Empty;
+        var errors = new List<AnnotationError>();
+        if (parse.Frames > 0)
+        {
+            // whether each file's results fit it, asked once a parse
+            var fits = new Dictionary<string, FittingResults>(StringComparer.OrdinalIgnoreCase);
+            FittingResults Fit(string of) => fits.TryGetValue(of, out var fit) ? fit
+                : fits[of] = parse.FileLines(of) is { } lines ? ResultsOf(of).For(TasScan.Read(of, string.Join("\n", lines))) : default;
+
+            Timeline = AnnotationTimeline.Build(parse, of => Fit(of).Run);
+            // in Frame Checker's own folder the results are the last experiment's, not this one's
+            if (!SamePath(Path.Combine(file, ".."), FrameCheckerFolder))
+            {
+                bool drawn = ImportIntoFrameChecker(ResultsOf(file));
+                if (Fit(file) is { Run: null, Problem: { } problem } && drawn)
+                    fits[file] = new(null, null, $"{problem}. Frame Checker's boxes are still from it: run the experiment again");
+            }
+            errors.AddRange(fits.Where(f => f.Value.Problem != null).Select(f => new AnnotationError(f.Key, 0, f.Value.Problem)));
+        }
+        errors.AddRange(Timeline.Errors);
         foreach (var error in errors) Logger.Warn(Tag, error.ToString());
-        if (parse.Frames > 0) ImportIntoFrameChecker(TasBridge.FilePath);
-        Timeline = timeline;
         ShowErrors(errors);
     }
 
-    // the Frame Checker export beside a file (or the strat the playback file plays), whether or
-    // not the journal is loaded: a strat run from Studio has it too
-    static FrameCheckerRun ResultsFor(string file)
+    // the Frame Checker results beside a strat, whether or not the journal is loaded: a strat run
+    // from Studio has them too
+    static StratResults ResultsOf(string strat)
     {
-        if (ExportBeside(file, out long stamp) is not string csv) return null;
-        if (results.Path == csv && results.Stamp == stamp) return results.Run;
-        FrameCheckerRun run = null;
-        try { run = FrameCheckerRun.Parse(File.ReadAllText(csv), out _); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Logger.Warn(Tag, $"can't read {csv}: {e.Message}"); }
-        results = (csv, stamp, run);
-        return run;
+        if (read.Strat != strat || read.Results.Stamp != StratResults.StampOf(strat)) read = (strat, StratResults.Beside(strat));
+        return read.Results;
     }
 
-    // the experiment.csv of the strat a file is (or the playback file plays), when its folder holds
-    // only that strat; null otherwise
-    static string ExportBeside(string file, out long stamp)
-    {
-        stamp = 0;
-        string strat = string.Equals(file, PlaybackPath, StringComparison.OrdinalIgnoreCase) ? playback?.Strat : file;
-        if (strat == null || (stamp = JournalIndex.ResultsStamp(strat)) == 0) return null;
-        string folder = Path.GetDirectoryName(strat) ?? "";
-        try { return Directory.GetFiles(folder, "*.tas").Length == 1 ? Path.Combine(folder, JournalIndex.ResultsFile) : null; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
-    }
+    static string FrameCheckerFolder => Path.Combine(Everest.PathGame, "FrameChecker");
 
-    // the export last given to Frame Checker, by its path and stamp
-    static (string Path, long Stamp) imported;
+    // the export last given to Frame Checker, by its path and stamp, and whether it took it
+    static (string Path, long Stamp, bool Worked) imported;
 
     // Frame Checker draws the playing strat's export (its boxes, with its overlay on, or off when
-    // the import fails): again only when the strat or its export changes, or a watch starts. Not
-    // for the file in Frame Checker's own folder, whose export it wrote itself.
-    static void ImportIntoFrameChecker(string file)
+    // the import fails), whether or not it fits the strat: again only when the strat or its export
+    // changes, or a watch starts. True when it's drawn.
+    static bool ImportIntoFrameChecker(StratResults results)
     {
-        if (ExportBeside(file, out long stamp) is not string csv || imported == (csv, stamp) || FrameCheckerImports.ImportCSV == null) return;
-        if (SamePath(Path.GetDirectoryName(csv), Path.Combine(Everest.PathGame, "FrameChecker"))) return;
-        imported = (csv, stamp);
+        if (results.Path is not string csv || FrameCheckerImports.ImportCSV == null) return false;
+        if (imported.Path == csv && imported.Stamp == results.Stamp) return imported.Worked;
         bool worked = FrameCheckerImports.ImportCSV(Path.GetFullPath(csv));
+        imported = (csv, results.Stamp, worked);
         FrameCheckerImports.SetVisibility?.Invoke(worked);
         if (!worked) Logger.Warn(Tag, $"Frame Checker couldn't import {csv}");
+        return worked;
     }
 
     // in Studio and the game, once each time the mistakes change
@@ -531,7 +533,9 @@ public static class StratJournalManager
         if (text == shownErrors) return;
         shownErrors = text;
         if (text == null) return;
-        TasApi.ShowStudioPopupMessage?.Invoke(PopupId, "Annotation mistakes", text);
-        Say(errors.Count == 1 ? $"Annotation mistake: {errors[0]}" : $"{errors.Count} annotation mistakes, the first: {errors[0]}");
+        TasApi.ShowStudioPopupMessage?.Invoke(PopupId, "Strat mistakes", text);
+        // the game's popup is one line; a longer one runs off the screen
+        string said = errors.Count == 1 ? $"Strat mistake: {errors[0]}" : $"{errors.Count} strat mistakes, the first: {errors[0]}";
+        Say(said.Length <= PopupLength ? said : said.Substring(0, PopupLength) + "... (see log.txt)");
     }
 }
