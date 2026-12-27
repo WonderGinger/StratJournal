@@ -46,11 +46,11 @@ public static class JournalRooms
         return kinds.Count > 0 ? string.Join(", ", kinds) : e.Credits.Count > 0 ? string.Join(", ", e.Credits) : otherwise;
     }
 
-    /// What to call each of a room's strats: Label, else "Strat 1", "Strat 2". Repeats get a number.
+    /// What to call each of a room's strats: Label, else "Unnamed strat 1", "Unnamed strat 2". Repeats get a number.
     public static List<string> Labels(IReadOnlyList<JournalEntry> strats)
     {
         var labels = new List<string>();
-        for (int i = 0; i < strats.Count; i++) labels.Add(Label(strats[i], $"Strat {i + 1}"));
+        for (int i = 0; i < strats.Count; i++) labels.Add(Label(strats[i], $"Unnamed strat {i + 1}"));
         foreach (var same in labels.Select((label, i) => (label, i)).GroupBy(x => x.label, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
         {
             int n = 0;

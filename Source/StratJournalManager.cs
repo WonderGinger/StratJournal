@@ -225,8 +225,8 @@ public static class StratJournalManager
     public static bool Watch(JournalEntry entry, Action<Level> then = null)
     {
         if (!TasBridge.Works) return false;
-        if (!File.Exists(entry.Path)) { Say($"{entry.Path}: its file is gone"); return false; }
-        if (!entry.LoadsLevel) { Say($"{entry.Path}: needs a console load line to watch from here"); return false; }
+        if (!File.Exists(entry.Path)) { Say($"{entry.Path}: file missing"); return false; }
+        if (!entry.LoadsLevel) { Say($"{entry.Path}: missing a console load line"); return false; }
         TasScan scan;
         try { scan = TasScan.Read(entry.Path, File.ReadAllText(entry.Path)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say($"Couldn't read {entry.Path}: {e.Message}"); return false; }
@@ -426,14 +426,18 @@ public static class StratJournalManager
             // in Frame Checker's own folder the results are the last experiment's, not this one's
             if (!SamePath(Path.Combine(file, ".."), FrameCheckerFolder))
             {
-                bool drawn = ImportIntoFrameChecker(ResultsOf(file));
-                if (Fit(file) is { Run: null, Problem: { } problem } && drawn)
-                    fits[file] = new(null, null, $"{problem}. Frame Checker's boxes are still from it: run the experiment again");
+                ImportIntoFrameChecker(ResultsOf(file));
+                Fit(file);
             }
-            errors.AddRange(fits.Where(f => f.Value.Problem != null).Select(f => new AnnotationError(f.Key, 0, f.Value.Problem)));
+            foreach (var (of, fit) in fits)
+            {
+                if (fit.Problem == null) continue;
+                Logger.Warn(Tag, $"{of}: {fit.Problem}");
+                errors.Add(new AnnotationError(of, 0, fit.Shown));
+            }
         }
+        foreach (var error in Timeline.Errors) Logger.Warn(Tag, error.ToString());
         errors.AddRange(Timeline.Errors);
-        foreach (var error in errors) Logger.Warn(Tag, error.ToString());
         ShowErrors(errors);
     }
 
@@ -447,34 +451,34 @@ public static class StratJournalManager
 
     static string FrameCheckerFolder => Path.Combine(Everest.PathGame, "FrameChecker");
 
-    // the export last given to Frame Checker, by its path and stamp, and whether it took it
-    static (string Path, long Stamp, bool Worked) imported;
+    // the export last given to Frame Checker, by its path and stamp
+    static (string Path, long Stamp) imported;
 
     // Frame Checker draws the playing strat's export (its boxes, with its overlay on, or off when
     // the import fails), whether or not it fits the strat: again only when the strat or its export
-    // changes, or a watch starts. True when it's drawn.
-    static bool ImportIntoFrameChecker(StratResults results)
+    // changes, or a watch starts.
+    static void ImportIntoFrameChecker(StratResults results)
     {
-        if (results.Path is not string csv || FrameCheckerImports.ImportCSV == null) return false;
-        if (imported.Path == csv && imported.Stamp == results.Stamp) return imported.Worked;
+        if (results.Path is not string csv || FrameCheckerImports.ImportCSV == null) return;
+        if (imported == (csv, results.Stamp)) return;
         bool worked = FrameCheckerImports.ImportCSV(Path.GetFullPath(csv));
-        imported = (csv, results.Stamp, worked);
+        imported = (csv, results.Stamp);
         FrameCheckerImports.SetVisibility?.Invoke(worked);
         if (!worked) Logger.Warn(Tag, $"Frame Checker couldn't import {csv}");
-        return worked;
     }
 
     // in Studio and the game, once each time the mistakes change
     static void ShowErrors(IReadOnlyList<AnnotationError> errors)
     {
         string text = errors.Count == 0 ? null : string.Join("\n\n", errors.Take(ErrorsShown).Select(e => e.InLines(StudioWidth)))
-            + (errors.Count > ErrorsShown ? $"\n\n...and {errors.Count - ErrorsShown} more in log.txt" : "");
+            + (errors.Count > ErrorsShown ? "\n\n" + Mistakes.MoreInLog(errors.Count - ErrorsShown) : "");
         if (text == shownErrors) return;
         shownErrors = text;
         if (text == null) return;
-        TasApi.ShowStudioPopupMessage?.Invoke(PopupId, "Strat mistakes", text);
-        // the game's popup is one line; a longer one runs off the screen
-        string said = errors.Count == 1 ? $"Strat mistake: {errors[0]}" : $"{errors.Count} strat mistakes, the first: {errors[0]}";
-        Say(said.Length <= PopupLength ? said : said.Substring(0, PopupLength) + "... (see log.txt)");
+        TasApi.ShowStudioPopupMessage?.Invoke(PopupId, Mistakes.StudioTitle(), text);
+        // the game's popup doesn't wrap; a longer mistake runs off the screen
+        string first = errors[0].ToString();
+        if (first.Length > PopupLength) first = first.Substring(0, PopupLength) + "... (check log.txt)";
+        Say(errors.Count == 1 ? Mistakes.One(first) : Mistakes.Several(errors.Count, first));
     }
 }

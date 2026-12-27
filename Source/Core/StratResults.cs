@@ -7,8 +7,13 @@ using System.Text.RegularExpressions;
 namespace Celeste.Mod.StratJournal;
 
 /// What a strat gets from the Frame Checker results beside it: the results, when they fit it, and
-/// the durations, when they fit both. Problem says why something there doesn't fit.
-public readonly record struct FittingResults(FrameCheckerRun Run, FrameCheckerDurations Durations, string Problem);
+/// the durations, when they fit both. Problem says why something there doesn't fit, and Misfit is
+/// the file that doesn't.
+public readonly record struct FittingResults(FrameCheckerRun Run, FrameCheckerDurations Durations, string Problem, string Misfit = null)
+{
+    /// The problem as the game and Studio show it; why a file doesn't fit is for the log.
+    public string Shown => Misfit == null ? Problem : Mistakes.ResultsDontFit(Misfit);
+}
 
 /// The Frame Checker results beside a strat (experiment.csv and experiment_durations.csv, from the
 /// same experiment), and the one place that says whether they fit it. The files are read once
@@ -24,7 +29,7 @@ public sealed class StratResults
     FrameCheckerRun run;
     FrameCheckerDurations durations;
     // wrong whatever the strat's lines are
-    string problem, durationsProblem;
+    string problem, runProblem, durationsProblem;
 
     /// The strat's experiment.csv, whether or not it fits; null without one, or when its folder
     /// holds other strats too.
@@ -41,7 +46,7 @@ public sealed class StratResults
         string csv = System.IO.Path.Combine(folder, FileName), frames = System.IO.Path.Combine(folder, FrameCheckerDurations.FileName);
         try
         {
-            if (Shared(folder)) return new StratResults { Stamp = stamp, problem = $"{FileName} is in a folder with more than one strat" };
+            if (Shared(folder)) return new StratResults { Stamp = stamp, problem = Mistakes.ResultsShared(FileName) };
             var results = Parse(File.ReadAllText(csv), File.Exists(frames) ? File.ReadAllText(frames) : null);
             (results.Path, results.Stamp) = (csv, stamp);
             return results;
@@ -49,7 +54,7 @@ public sealed class StratResults
         // open in another program, say
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return new StratResults { Stamp = Unread, problem = $"couldn't read its Frame Checker results: {e.Message}" };
+            return new StratResults { Stamp = Unread, problem = Mistakes.ResultsUnreadable(e.Message) };
         }
     }
 
@@ -57,7 +62,7 @@ public sealed class StratResults
     public static StratResults Parse(string csv, string frames = null)
     {
         var results = new StratResults { run = FrameCheckerRun.Parse(csv, out string error) };
-        if (error != null) results.problem = $"{FileName} doesn't fit: {error}";
+        results.runProblem = error;
         if (frames == null) return results;
         results.durations = FrameCheckerDurations.Parse(frames, out error);
         results.durationsProblem = error;
@@ -88,11 +93,14 @@ public sealed class StratResults
     /// Its other inputs can't be told apart from the ones the experiment ran with.
     public FittingResults For(TasScan strat)
     {
-        if (problem != null || run == null) return new(null, null, problem);
-        if ((Elsewhere(strat) ?? run.Mismatch(FrameCheckerRun.RangesIn(strat.Lines))) is { } wrong) return new(null, null, $"{FileName} doesn't fit: {wrong}");
-        if ((durationsProblem ?? durations?.Mismatch(strat.Lines, run)) is { } off) return new(run, null, $"{FrameCheckerDurations.FileName} doesn't fit: {off}");
+        if (problem != null) return new(null, null, problem);
+        if (run == null) return runProblem == null ? default : Misfit(null, FileName, runProblem);
+        if ((Elsewhere(strat) ?? run.Mismatch(FrameCheckerRun.RangesIn(strat.Lines))) is { } wrong) return Misfit(null, FileName, wrong);
+        if ((durationsProblem ?? durations?.Mismatch(strat.Lines, run)) is { } off) return Misfit(run, FrameCheckerDurations.FileName, off);
         return new(run, durations, null);
     }
+
+    static FittingResults Misfit(FrameCheckerRun run, string file, string why) => new(run, null, $"{file} doesn't fit: {why}", file);
 
     // a file without a console load (one that others Read) could be for any chapter
     string Elsewhere(TasScan strat)

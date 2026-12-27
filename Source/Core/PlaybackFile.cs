@@ -165,37 +165,14 @@ public sealed class PlaybackFile
         return true;
     }
 
+    // the line's own comment: a '@' without its '#' isn't one
+    static AnnotationReading Read(string line) => line.TrimStart().StartsWith('#') ? AnnotationKinds.Read(line) : null;
+
     /// The speed a `# @Speed, n` line sets, or null for any other line (or a wrong one).
-    public static float? Speed(string line)
-    {
-        string trimmed = line.TrimStart();
-        if (!trimmed.StartsWith('#') || AnnotationLine.Parse(trimmed) is not { Error: null } annotation
-            || !annotation.Kind.Equals("Speed", StringComparison.OrdinalIgnoreCase)) return null;
-        return SpeedError(annotation, out float speed) == null ? speed : null;
-    }
+    public static float? Speed(string line) => (Read(line) as SpeedReading)?.Speed;
 
-    /// Whether a strat has `# @Speed` or `# @Pause` lines: timing of its author's.
-    public static bool HasTiming(IReadOnlyList<string> lines)
-    {
-        for (int i = 0; i < lines.Count; i++)
-        {
-            string trimmed = lines[i].TrimStart();
-            if (trimmed.StartsWith('#') && AnnotationLine.Parse(trimmed) is { Error: null } a
-                && (a.Kind.Equals("Speed", StringComparison.OrdinalIgnoreCase) || a.Kind.Equals("Pause", StringComparison.OrdinalIgnoreCase)))
-                return true;
-        }
-        return false;
-    }
-
-    /// What's wrong with a `# @Speed` line, or null with its speed.
-    public static string SpeedError(AnnotationLine line, out float speed)
-    {
-        speed = 1f;
-        if (line.Args.Count != 1 || line.Options.Count > 0) return "Speed takes one number, like 0.25";
-        if (!float.TryParse(line.Args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out speed) || speed <= 0 || speed >= FastSpeed)
-            return $"Speed \"{line.Args[0]}\" isn't a number above 0 and below {FastSpeed} (faster fast-forwards, hiding annotations)";
-        return null;
-    }
+    /// Whether a strat has `# @Speed` or `# @Pause` lines that work: timing of its author's.
+    public static bool HasTiming(IReadOnlyList<string> lines) => lines.Any(l => Read(l) is SpeedReading or PauseReading);
 
     static string Format(float speed) => speed.ToString(CultureInfo.InvariantCulture);
     static string Breakpoint(float speed) => "***" + Format(speed);
@@ -204,7 +181,7 @@ public sealed class PlaybackFile
     {
         string trimmed = line.TrimStart();
         if (!trimmed.StartsWith("Read", StringComparison.OrdinalIgnoreCase) || trimmed.Length == 4 || char.IsLetterOrDigit(trimmed[4])) return line;
-        var args = TasArgs.Split(trimmed.Substring(4), out string separator, out _);
+        var args = TasArgs.Split(trimmed.Substring(4), out string separator);
         if (args == null || args.Count == 0 || Path.IsPathRooted(TasArgs.Unquote(args[0]))) return line;
         // CelesteTAS reads '\' as an escape
         args[0] = "\"" + Path.GetFullPath(Path.Combine(folder, TasArgs.Unquote(args[0]))).Replace('\\', '/') + "\"";
@@ -235,7 +212,7 @@ public static class Seeking
         foreach (var c in scan.Comments)
         {
             if (c.Frame <= 0 || c.Frame >= scan.TotalFrames) continue;
-            if (AnnotationLine.Parse(c.Text) is not { } a || AnnotationKinds.Header.Contains(a.Kind)) continue;
+            if (AnnotationKinds.Read(c.Text) is null or StratReading or WrongReading) continue;
             foreach (var (frame, line, _) in scan.InputLines)
                 if (frame == c.Frame) return (line, frame);
         }

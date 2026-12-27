@@ -52,14 +52,19 @@ public class StratCheckerTests
     [InlineData("load 4", "load 44", 0, "console load 44: not one of the base game's chapters")]
     [InlineData("load 4", "rmx2 10", 0, "Celeste/LostLevels has no C-side")]
     [InlineData("load 4 7900 -3360", "load 4 c-0", 0, "no room \"c-0\"")]
-    [InlineData("# @Text, hi", "# @Txt, hi", 6, "no annotation kind \"Txt\"")]
-    [InlineData("# @Text, hi", "# @Train", 6, "no annotation kind \"Train\"")]
     public void AStratsMistakesAreNamedByLine(string find, string replace, int line, string message)
     {
         Assert.Contains(find, Good);
         var mistake = Assert.Single(CheckStrat(Good.Replace(find, replace)));
         Assert.Equal(("strats/4a/some-strat/strat.tas", line), (mistake.File, mistake.Line));
         Assert.StartsWith(message, mistake.Message);
+    }
+
+    [Fact]
+    public void AnAnnotationsMistakeIsNamedByLine()
+    {
+        var mistake = Assert.Single(CheckStrat(Good.Replace("# @Text, hi", "# @Txt, hi")));
+        Assert.Equal((6, Mistakes.UnknownKind("Txt", string.Join(", ", AnnotationKinds.All.Select(k => k.Name)))), (mistake.Line, mistake.Message));
     }
 
     [Fact]

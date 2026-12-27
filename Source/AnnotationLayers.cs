@@ -137,7 +137,7 @@ public static class AnnotationLayers
                                 break;
                         }
                         break;
-                    case FrameCheckerKind:
+                    case CheckKind:
                         if (a.Text.Length == 0 || a.Window != null && BesideBoxes(level, a.Window, a.Text, a.Side)) break;
                         Text(a.Text, new Vector2(960, bottom), new Vector2(0.5f, 1f), LabelScale, FrameCheckerColor);
                         bottom -= label;

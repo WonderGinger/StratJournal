@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -193,6 +194,11 @@ public class RepoRulesTests
              from Match match in Regex.Matches(text.Item2, word.Not, word.Not[0] == '#' ? RegexOptions.None : RegexOptions.IgnoreCase)
              select $"{text.Item1}: \"{match.Value}\" → {word.Use}", "Players see these; use the project's own word:");
     }
+
+    [Fact]
+    public void EveryMistakeHasWords() => None(typeof(Mistakes).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+        .Where(m => string.IsNullOrWhiteSpace((string)m.Invoke(null, m.GetParameters().Select(p => p.ParameterType == typeof(int) ? (object)2 : p.Name).ToArray())))
+        .Select(m => m.Name), "Write these in Source/Core/Mistakes.cs:");
 
     // what's in the repository and the zip
 

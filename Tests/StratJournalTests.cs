@@ -74,16 +74,6 @@ public class StratJournalTests
         Assert.Null(AnnotationLine.Parse(text));
     }
 
-    [Theory]
-    [InlineData("#@", "no kind")]
-    [InlineData("#@ Text, \"open", "quote isn't closed")]
-    [InlineData("#@ Text: hi", "comma or a space")]
-    [InlineData("#@ Text, a, for=1, FOR=2", "given twice")]
-    public void LineMistakes(string text, string error)
-    {
-        Assert.Contains(error, Line(text).Error);
-    }
-
     [Fact]
     public void TextJoinsItsArgumentsAndShowsForSixtyFrames()
     {
@@ -141,7 +131,7 @@ public class StratJournalTests
         Assert.Equal(new[] { "Hold, jump\nuntil the wall", "one\ntwo\nthree", "a\nb", "c\nd", "e\nf", "i\nj" }, t.Annotations.Select(a => a.Text));
         Assert.Equal("g\nh", Assert.Single(t.Pauses).Text);
 
-        Assert.Contains("needs the text", Assert.Single(Timeline("# @Text, \\n", "   10").Errors).Message);
+        Assert.Equal(Mistakes.Empty("Text"), Assert.Single(Timeline("# @Text, \\n", "   10").Errors).Message);
     }
 
     [Fact]
@@ -159,11 +149,11 @@ public class StratJournalTests
         }, t.Annotations.Select(a => (a.Text, a.Place, a.Side, a.X, a.Y)));
 
         string Error(string line) => Assert.Single(Timeline(line, "   10").Errors).Message;
-        Assert.Contains("x \"far\" isn't a number", Error("# @Text, a, x=far"));
-        Assert.Contains("side=\"under\" isn't above, below, left or right", Error("# @Text, a, at=player, side=under"));
-        Assert.Contains("needs at=player", Error("# @Text, a, side=left"));
-        Assert.Contains("needs at=player", Error("# @Text, a, at=bottom, side=left"));
-        Assert.Contains("isn't top, bottom, center or player", Error("# @Text, a, at=left"));
+        Assert.Equal(Mistakes.WrongValue("x", "far", "number"), Error("# @Text, a, x=far"));
+        Assert.Equal(Mistakes.WrongValue("side", "under", "above, below, left, right"), Error("# @Text, a, at=player, side=under"));
+        Assert.Equal(Mistakes.WrongValue("side", "left", "only with at=player"), Error("# @Text, a, side=left"));
+        Assert.Equal(Mistakes.WrongValue("side", "left", "only with at=player"), Error("# @Text, a, at=bottom, side=left"));
+        Assert.Equal(Mistakes.WrongValue("at", "left", "top, bottom, center, player"), Error("# @Text, a, at=left"));
     }
 
     [Fact]
@@ -174,7 +164,7 @@ public class StratJournalTests
         Assert.Equal(LabelSide.Above, bySide["a"]);
         Assert.Equal(LabelSide.Left, bySide["b"]);
         Assert.Equal(LabelSide.Below, bySide["c"]);
-        Assert.Contains("side=\"under\" isn't above, below, left or right", Assert.Single(t.Errors).Message);
+        Assert.Equal(Mistakes.WrongValue("side", "under", "above, below, left, right"), Assert.Single(t.Errors).Message);
     }
 
     [Fact]
@@ -198,7 +188,7 @@ public class StratJournalTests
         Assert.Equal(LabelSide.Above, bySide["a"]);
         Assert.Equal(LabelSide.Right, bySide["b"]);
         Assert.Equal(LabelSide.Below, bySide["c"]);
-        Assert.Contains("side=\"inside\" isn't above, below, left or right", Assert.Single(t.Errors).Message);
+        Assert.Equal(Mistakes.WrongValue("side", "inside", "above, below, left, right"), Assert.Single(t.Errors).Message);
     }
 
     [Fact]
@@ -226,17 +216,94 @@ public class StratJournalTests
             "   10");
         var messages = t.Errors.Select(e => e.Message).ToList();
         Assert.Equal(9, messages.Count);
-        Assert.Contains("Text needs the text", messages[0]);
+        Assert.Equal(Mistakes.Empty("Text"), messages[0]);
         Assert.Equal(1, t.Errors[0].Line);
-        Assert.Contains("Marker needs x and y", messages[1]);
-        Assert.Contains("right and bottom can't be less than", messages[2]);
-        Assert.Contains("bottom \"x\" isn't a number", messages[3]);
-        Assert.Contains("at=\"left\"", messages[4]);
-        Assert.Contains("no option \"colour\"", messages[5]);
-        Assert.Equal("no annotation kind \"Arrow\" (there's Text, Marker, Zone, Section, Speed, Pause, Check)", messages[6]);
-        Assert.Contains("for=\"0\"", messages[7]);
-        Assert.Contains("for or until, not both", messages[8]);
+        Assert.Equal(Mistakes.Missing("Marker", "x, y"), messages[1]);
+        Assert.Equal(Mistakes.WrongValue("right", "1", ">= 3"), messages[2]);
+        Assert.Equal(Mistakes.WrongValue("bottom", "x", "number"), messages[3]);
+        Assert.Equal(Mistakes.WrongValue("at", "left", "top, bottom, center, player"), messages[4]);
+        Assert.Equal(Mistakes.UnknownOption("Text", "colour", "at, side, x, y, for, until, lead"), messages[5]);
+        Assert.Equal(Mistakes.UnknownKind("Arrow", AllKinds), messages[6]);
+        Assert.Equal(Mistakes.WrongValue("for", "0", "> 0, line"), messages[7]);
+        Assert.Equal(Mistakes.ForAndUntil(), messages[8]);
         Assert.Empty(t.Annotations);
+    }
+
+    static readonly string AllKinds = string.Join(", ", AnnotationKinds.All.Select(k => k.Name));
+
+    public static TheoryData<string, string> WrongLines => new()
+    {
+        { "# @Crdeit, someone", Mistakes.UnknownKind("Crdeit", AllKinds) },
+        { "# @", Mistakes.UnknownKind("", AllKinds) },
+        { "# @Text, hi, sde=below", Mistakes.UnknownOption("Text", "sde", "at, side, x, y, for, until, lead") },
+        { "# @Note, wait here, y=12 works", Mistakes.UnknownOption("Note", "y", "none") },
+        { "# @Section, Jump, for=line", Mistakes.UnknownOption("Section", "for", "none") },
+        { "# @Text, \"hi", Mistakes.Unreadable("Text") },
+        { "# @Text(hi)", Mistakes.Unreadable("Text") },
+        { "# @Text, hi, for=2, FOR=3", Mistakes.Twice("FOR") },
+        { "# @Marker, 1, 2, a, label=b", Mistakes.Twice("label") },
+        { "# @Section", Mistakes.Empty("Section") },
+        { "# @Checkpoint", Mistakes.Empty("Checkpoint") },
+        { "# @Room, \"\"", Mistakes.Empty("Room") },
+        { "# @Category", Mistakes.Empty("Category") },
+        { "# @Tags", Mistakes.Empty("Tags") },
+        { "# @Credit", Mistakes.Empty("Credit") },
+        { "# @Date", Mistakes.Empty("Date") },
+        { "# @Date, last year", Mistakes.WrongValue("Date", "last year", "2026-12-14, 2026-12, 2026") },
+        { "# @Note", Mistakes.Empty("Note") },
+        { "# @Check, side=below", Mistakes.Empty("Check") },
+        { "# @Check, x, for=0", Mistakes.WrongValue("for", "0", "> 0, line") },
+        { "# @Check, x, lead=a", Mistakes.WrongValue("lead", "a", ">= 0") },
+        { "# @Check, x, until=", Mistakes.Empty("until") },
+        { "# @Speed", Mistakes.Empty("Speed") },
+        { "# @Speed, slow", Mistakes.WrongValue("Speed", "slow", "> 0, < 5") },
+        { "# @Speed, NaN", Mistakes.WrongValue("Speed", "NaN", "> 0, < 5") },
+        { "# @Pause", Mistakes.Empty("Pause") },
+        { "# @Pause, soon", Mistakes.WrongValue("Pause", "soon", "> 0, <= 60") },
+    };
+
+    [Theory, MemberData(nameof(WrongLines))]
+    public void EachKindSaysWhatsWrongWithItsLine(string line, string error)
+    {
+        var wrong = Assert.IsType<WrongReading>(AnnotationKinds.Read(line));
+        Assert.Equal(error, Assert.Single(wrong.Errors));
+    }
+
+    [Fact]
+    public void EachKindReadsItsLine()
+    {
+        Assert.Null(AnnotationKinds.Read("# a comment"));
+        Assert.Equal(new SpeedReading(0.25f), AnnotationKinds.Read("# @Speed, 0.25"));
+        Assert.Equal(new PauseReading(2, "look at\nthe wall"), AnnotationKinds.Read("# @Pause, 2, look at\\nthe wall"));
+        Assert.Equal(new SectionReading("Jump, then dash"), AnnotationKinds.Read("# @Section, Jump, then dash"));
+        var check = Assert.IsType<CheckReading>(AnnotationKinds.Read("# @Check, 2f jump window, side=below, lead=5"));
+        Assert.Equal(("2f jump window", LabelSide.Below, null, 5), (check.Text, check.Side, check.Duration, check.Lead));
+        var credit = Assert.IsType<StratReading>(AnnotationKinds.Read("# @Credit, a, b"));
+        Assert.Equal((StratField.Credit, "a, b", false), (credit.Field, credit.Value, credit.Once));
+        Assert.Equal(new[] { "a", "b" }, credit.Values);
+        // the name is optional, and text with = in quotes is text
+        Assert.Equal("", Assert.IsType<StratReading>(AnnotationKinds.Read("# @Strat")).Value);
+        Assert.Equal("y=12 works", Assert.IsType<StratReading>(AnnotationKinds.Read("# @Note, \"y=12 works\"")).Value);
+        // every field of a strat has a kind
+        Assert.All(Enum.GetNames<StratField>(), name => Assert.Single(AnnotationKinds.All, k => k.Name == name));
+    }
+
+    [Fact]
+    public void AStratSaysEachThingAboutItselfOnce()
+    {
+        var e = JournalIndex.Parse("# @Room, a\n# @Room, b\n# @Tags, x\n# @Tags, y\n# @Note, one\n# @Note, two", "s.tas");
+        Assert.Equal("line 2: " + Mistakes.Twice("Room"), Assert.Single(e.Errors));
+        Assert.Equal(new[] { "x", "y" }, e.Tags);
+        Assert.Equal("one\ntwo", e.Note);
+        // an empty one is a mistake once, not a room without a name
+        Assert.Equal("line 1: " + Mistakes.Empty("Room"), Assert.Single(JournalIndex.Parse("# @Room", "s.tas").Errors));
+    }
+
+    [Fact]
+    public void OnlyTimingThatWorksIsTheAuthors()
+    {
+        Assert.True(PlaybackFile.HasTiming(new[] { "# @Pause, 1" }));
+        Assert.False(PlaybackFile.HasTiming(new[] { "# @Speed, slow", "# @Pause, soon" }));
     }
 
     [Fact]
@@ -244,10 +311,10 @@ public class StratJournalTests
     {
         var t = Timeline("#@ Text, a, until=Nowhere", "   10", "#@ Text, b");
         Assert.Equal(2, t.Errors.Count);
-        Assert.Contains("no section or label \"Nowhere\"", t.Errors[0].Message);
-        Assert.Contains("no input line below", t.Errors[1].Message);
+        Assert.Equal(Mistakes.NoLabelBelow("Nowhere"), t.Errors[0].Message);
+        Assert.Equal(Mistakes.NoInputBelow(), t.Errors[1].Message);
         Assert.Equal(3, t.Errors[1].Line);
-        Assert.Equal("strat.tas line 3: no input line below it to show on", t.Errors[1].ToString());
+        Assert.Equal("strat.tas line 3: " + Mistakes.NoInputBelow(), t.Errors[1].ToString());
     }
 
     [Fact]
@@ -352,7 +419,7 @@ public class StratJournalTests
             "   5");
         Assert.True(t.HasAnnotationLines);
         Assert.Equal(new[] { new Section(0, "Approach"), new Section(5, "Exit") }, t.Sections);
-        Assert.Equal("Section needs a name", Assert.Single(t.Errors).Message);
+        Assert.Equal(Mistakes.Empty("Section"), Assert.Single(t.Errors).Message);
         Assert.Equal((0, 5), (t.Annotations[0].Start, t.Annotations[0].End));
         Assert.Null(t.SectionAt(-1));
         Assert.Equal("Approach", t.SectionAt(4));
@@ -388,7 +455,7 @@ public class StratJournalTests
         Assert.True(e.LoadsLevel);
         Assert.Equal(1, e.Annotations);
         var error = Assert.Single(e.Errors);
-        Assert.StartsWith("line 6: no annotation kind \"Tex\"", error);
+        Assert.Equal("line 6: " + Mistakes.UnknownKind("Tex", AllKinds), error);
     }
 
     [Fact]
@@ -607,7 +674,7 @@ public class StratJournalTests
             Strat("#@ Strat\n#@ Tags, blockless"),
             Strat("#@ Strat\n#@ Tags, blockless"),
         });
-        Assert.Equal(new[] { "Yudrop", "Any%, cycle", "a, b", "Strat 4", "blockless (1)", "blockless (2)" }, labels);
+        Assert.Equal(new[] { "Yudrop", "Any%, cycle", "a, b", "Unnamed strat 4", "blockless (1)", "blockless (2)" }, labels);
     }
 
     [Fact]
@@ -801,11 +868,10 @@ public class StratJournalTests
         Assert.Empty(t.Annotations);
         Assert.True(t.HasAnnotationLines);
 
-        Assert.Contains("seconds above 0", Timeline("#@ Pause", "   5,R").Errors.Single().Message);
-        Assert.Contains("seconds above 0", Timeline("#@ Pause, 90", "   5,R").Errors.Single().Message);
-        Assert.Contains("no options", Timeline("#@ Pause, 1, for=line", "   5,R").Errors.Single().Message);
-        Assert.Contains("second pause", Timeline("#@ Pause, 1", "#@ Pause, 2", "   5,R").Errors.Single().Message);
-        Assert.Contains("no input line below", Timeline("   5,R", "#@ Pause, 1").Errors.Single().Message);
+        Assert.Equal(Mistakes.WrongValue("Pause", "90", "> 0, <= 60"), Timeline("#@ Pause, 90", "   5,R").Errors.Single().Message);
+        Assert.Equal(Mistakes.UnknownOption("Pause", "for", "none"), Timeline("#@ Pause, 1, for=line", "   5,R").Errors.Single().Message);
+        Assert.Equal(Mistakes.Twice("Pause"), Timeline("#@ Pause, 1", "#@ Pause, 2", "   5,R").Errors.Single().Message);
+        Assert.Equal(Mistakes.NoInputBelow(), Timeline("   5,R", "#@ Pause, 1").Errors.Single().Message);
         // the playback file leaves them be
         Assert.Equal("#@ Pause, 1", Playback(new[] { "#@ Pause, 1", "   5,R" }, PlaybackPlan.FromStart(0)).Lines[0]);
     }
@@ -827,9 +893,8 @@ public class StratJournalTests
 
         // wrong ones are mistakes in the timeline and stay comments in the playback file
         Assert.Empty(Timeline("#@ Speed, 0.25", "   5,R").Errors);
-        Assert.Contains("one number", Timeline("#@ Speed", "   5,R").Errors.Single().Message);
-        Assert.Contains("below 5", Timeline("#@ Speed, 8", "   5,R").Errors.Single().Message);
-        Assert.Contains("one number", Timeline("#@ Speed, 0.5, for=line", "   5,R").Errors.Single().Message);
+        Assert.Equal(Mistakes.WrongValue("Speed", "8", "> 0, < 5"), Timeline("#@ Speed, 8", "   5,R").Errors.Single().Message);
+        Assert.Equal(Mistakes.UnknownOption("Speed", "for", "none"), Timeline("#@ Speed, 0.5, for=line", "   5,R").Errors.Single().Message);
         Assert.Equal("#@ Speed, slow", Playback(new[] { "#@ Speed, slow", "   5,R" }, PlaybackPlan.FromStart(0)).Lines[0]);
     }
 
@@ -854,10 +919,10 @@ public class StratJournalTests
             ("c", 89, 119),
             ("d", 89, 119),
         }, t.Annotations.Select(a => (a.Text, a.Start, a.End)));
-        Assert.All(t.Annotations, a => Assert.IsType<FrameCheckerKind>(a.Kind));
+        Assert.All(t.Annotations, a => Assert.IsType<CheckKind>(a.Kind));
         // the frames of the input each checks, for the playback bar (none for a command line)
         Assert.Equal(new[] { (41, 12), (53, 0), (53, 32), (89, 0), (89, 6) }, t.Annotations.Select(a => (a.Anchor, a.CheckedFrames)));
-        Assert.Equal(new[] { (27, "Check needs the text to show"), (25, "no Frame Checker line (# range, until, fail) for the same input line") },
+        Assert.Equal(new[] { (27, Mistakes.Empty("Check")), (25, Mistakes.NoFrameCheckerLine()) },
             t.Errors.Select(e => (e.Line, e.Message)));
 
         Assert.Empty(Timeline("# range: 1..2", "   2,R").Annotations);
@@ -924,7 +989,7 @@ public class StratJournalTests
             // one strat per folder: with two, the csv belongs to neither
             File.WriteAllText(csv, Export(13, 14, "R,Z", 13));
             File.WriteAllLines(Path.Combine(folder, "variant.tas"), Strat);
-            Assert.Contains(JournalIndex.Read(strat, "").Errors, x => x.Contains("more than one strat"));
+            Assert.Contains(JournalIndex.Read(strat, "").Errors, x => x == Mistakes.ResultsShared("experiment.csv"));
         }
         finally
         {
@@ -976,7 +1041,11 @@ public class StratJournalTests
         // a trial's lines still fit, so another can be picked from it
         Assert.Null(results.For(Scan(fit.Durations.Apply(Strat, 1))).Problem);
 
-        Assert.Equal("experiment.csv doesn't fit: not a Frame Checker export", StratResults.Parse("nonsense").For(Scan(Strat)).Problem);
+        var damaged = StratResults.Parse("nonsense").For(Scan(Strat));
+        Assert.Equal("experiment.csv doesn't fit: not a Frame Checker export", damaged.Problem);
+        // why is for the log
+        Assert.Equal(Mistakes.ResultsDontFit("experiment.csv"), damaged.Shown);
+        Assert.Equal(Mistakes.ResultsDontFit("experiment_durations.csv"), without.Shown);
     }
 
     [Fact]
@@ -1013,7 +1082,7 @@ public class StratJournalTests
             using (File.Open(csv, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {
                 beside = StratResults.Beside(strat);
-                Assert.StartsWith("couldn't read its Frame Checker results", beside.For(Scan(Strat)).Problem);
+                Assert.Equal(Mistakes.ResultsUnreadable(Assert.Throws<IOException>(() => File.ReadAllText(csv)).Message), beside.For(Scan(Strat)).Problem);
                 Assert.NotEqual(StratResults.StampOf(strat), beside.Stamp);
             }
 
@@ -1022,7 +1091,7 @@ public class StratJournalTests
             File.WriteAllLines(Path.Combine(root, "other.tas"), Strat);
             Assert.NotEqual(alone, StratResults.StampOf(strat));
             beside = StratResults.Beside(strat);
-            Assert.Equal("experiment.csv is in a folder with more than one strat", beside.For(Scan(Strat)).Problem);
+            Assert.Equal(Mistakes.ResultsShared("experiment.csv"), beside.For(Scan(Strat)).Problem);
             Assert.Null(beside.Path);
         }
         finally
@@ -1077,11 +1146,15 @@ public class StratJournalTests
             // open in another program, it's a mistake of a strat that's still read, and read again later
             File.WriteAllText(durations, "TrialID,6,10\n0,13,17\n1,14,16\n");
             cache = again.ToDictionary(x => x.Path, StringComparer.OrdinalIgnoreCase);
+            string inUse;
             using (File.Open(durations, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
                 again = JournalCache.Refresh(new[] { (root, "") }, cache, out _, out _);
+                inUse = Assert.Throws<IOException>(() => File.ReadAllText(durations)).Message;
+            }
             Assert.Null(again[0].ReadError);
             Assert.Null(again[0].Durations);
-            Assert.Contains(again[0].Errors, e => e.StartsWith("couldn't read its Frame Checker results"));
+            Assert.Contains(Mistakes.ResultsUnreadable(inUse), again[0].Errors);
             cache = again.ToDictionary(x => x.Path, StringComparer.OrdinalIgnoreCase);
             Assert.Equal(durations, JournalCache.Refresh(new[] { (root, "") }, cache, out _, out _)[0].Durations);
         }
@@ -1280,8 +1353,8 @@ public class StratJournalTests
         Assert.NotNull(rd.Window);
 
         Assert.Equal(LabelSide.Above, WindowTimeline(null, "# @Check, x", "# range: 1..2", "   2,R").Annotations.Single().Side);
-        Assert.Contains("side=\"up\" isn't above", WindowTimeline(null, "# @Check, x, side=up", "# range: 1..2", "   2,R").Errors.Single().Message);
-        Assert.Contains("no option \"at\" (there's side, for, until and lead)", WindowTimeline(null, "# @Check, x, at=top", "# range: 1..2", "   2,R").Errors.Single().Message);
+        Assert.Equal(Mistakes.WrongValue("side", "up", "above, below, left, right"), WindowTimeline(null, "# @Check, x, side=up", "# range: 1..2", "   2,R").Errors.Single().Message);
+        Assert.Equal(Mistakes.UnknownOption("Check", "at", "side, for, until, lead"), WindowTimeline(null, "# @Check, x, at=top", "# range: 1..2", "   2,R").Errors.Single().Message);
     }
 
     [Fact]
@@ -1293,7 +1366,7 @@ public class StratJournalTests
         Assert.Equal((37, 42), Frames(WindowTimeline(null, "console load 4 1 2", "   1", "  36", "# @Check, x, for=5", "# range: 13..14", "  13,R,Z", "  40,R")));
         Assert.Equal((27, 60), Frames(WindowTimeline(null, "console load 4 1 2", "   1", "  36", "# @Check, x, lead=10, until=Land", "# range: 13..14", "  13,R,Z", "  10,R", "#Land", "  30,R")));
         var wrong = WindowTimeline(null, "console load 4 1 2", "   1", "  36", "# @Check, x, until=Nowhere", "# range: 13..14", "  13,R,Z");
-        Assert.Contains("no section or label \"Nowhere\"", wrong.Errors.Single().Message);
+        Assert.Equal(Mistakes.NoLabelBelow("Nowhere"), wrong.Errors.Single().Message);
         Assert.Equal(4, wrong.Errors.Single().Line);
 
         static (int, int) Frames(AnnotationTimeline t)

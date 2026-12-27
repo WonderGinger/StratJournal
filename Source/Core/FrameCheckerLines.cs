@@ -5,19 +5,8 @@ using System.Text.RegularExpressions;
 
 namespace Celeste.Mod.StratJournal;
 
-/// Frame Checker's directives (`# range: a..b`, `# until:`, `# fail:`, `# timeout:`) that a `# @Check`
-/// marks, shown while the line below them plays: the check's own words, beside the range's boxes
-/// when there are results, else at the bottom.
-public sealed class FrameCheckerKind : AnnotationKind
-{
-    public static readonly FrameCheckerKind Instance = new();
-    // shorter than this can't be read
-    public const int MinFrames = 30;
-    public override string Name => "FrameChecker";
-    public override Duration DefaultDuration => Duration.For(MinFrames);
-    public override void Read(AnnotationLine line, Annotation a, List<string> errors) { }
-}
-
+/// Frame Checker's directives (`# range: a..b`, `# until:`, `# fail:`, `# timeout:`) and the input
+/// lines they're for. A `# @Check` marks the ones to show.
 public static class FrameCheckerLines
 {
     static readonly Regex Directive = new(@"^(range|until|fail|timeout)\s*:\s*(.*)$", RegexOptions.IgnoreCase);

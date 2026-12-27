@@ -48,7 +48,7 @@ public sealed class PlaybackBar : Entity
         for (int i = 0; i < annotations.Count; i++)
             switch (annotations[i])
             {
-                case { Kind: FrameCheckerKind } a:
+                case { Kind: CheckKind } a:
                     Draw.Rect(X(a.Anchor), TrackY, Math.Max(2f, X(a.Anchor + a.CheckedFrames) - X(a.Anchor)), TrackHeight, CheckColor * 0.9f * alpha);
                     break;
                 case { Kind: TextKind } a:

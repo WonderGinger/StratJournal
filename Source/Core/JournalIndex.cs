@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -92,8 +91,6 @@ public sealed class JournalEntry
 public static class JournalIndex
 {
     public const long MaxFileSize = 4 << 20;
-    // a day, a month or a year
-    static readonly string[] DateFormats = { "yyyy-MM-dd", "yyyy-MM", "yyyy" };
 
     /// The strats in a folder. A prefix (an extra folder's name) goes before their folders.
     public static List<JournalEntry> Load(string root, string prefix = "") =>
@@ -176,38 +173,35 @@ public static class JournalIndex
         int stratLine = 0;
         foreach (var c in scan.Comments)
         {
-            var line = AnnotationLine.Parse(c.Text);
-            if (line == null || line.Error != null || !AnnotationKinds.Header.Contains(line.Kind)) continue;
-            string value = string.Join(line.Separator, line.Args).Trim();
-            switch (line.Kind.ToLowerInvariant())
+            // the wrong ones are among the timeline's mistakes
+            if (AnnotationKinds.Read(c.Text) is not StratReading { Value: var value } line) continue;
+            switch (line.Field)
             {
-                case "strat":
+                case StratField.Strat:
                     (entry.Listed, stratLine) = (true, c.Line);
                     if (value.Length > 0) (entry.Name, entry.Named) = (value, true);
                     break;
-                case "tags":
-                    entry.Tags.AddRange(line.Args.Select(t => t.Trim()).Where(t => t.Length > 0));
+                case StratField.Tags:
+                    entry.Tags.AddRange(line.Values);
                     break;
-                case "note":
+                case StratField.Note:
                     entry.Note = entry.Note.Length == 0 ? value : entry.Note + "\n" + value;
                     break;
-                case "category":
+                case StratField.Category:
                     entry.Category = value;
                     break;
-                case "checkpoint":
+                case StratField.Checkpoint:
                     entry.Checkpoint = value;
                     break;
-                case "credit":
-                    entry.Credits.AddRange(line.Args.Select(a => a.Trim()).Where(a => a.Length > 0));
+                case StratField.Credit:
+                    entry.Credits.AddRange(line.Values);
                     break;
-                case "date":
-                    if (DateOnly.TryParseExact(value, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) entry.Date = value;
-                    else entry.Errors.Add($"line {c.Line}: Date \"{value}\" isn't a date like 2026-12-14, 2026-12 or 2026");
+                case StratField.Date:
+                    entry.Date = value;
                     break;
-                case "room":
+                case StratField.Room:
                     room = value.StartsWith("lvl_") ? value.Substring(4) : value;
                     break;
-
             }
         }
         // a listed strat is about one room: the line naming it, else its one room label

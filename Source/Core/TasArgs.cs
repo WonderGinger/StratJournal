@@ -7,19 +7,18 @@ namespace Celeste.Mod.StratJournal;
 /// first separator is a space. Double quotes keep separators inside one argument.
 public static class TasArgs
 {
-    /// The raw arguments (quotes kept) of the text after a command or kind name. Null, with an error,
-    /// if a quote isn't closed. The separator is ", " or " ".
-    public static List<string> Split(string rest, out string separator, out string error)
+    /// The raw arguments (quotes kept) of the text after a command or kind name. Null if a
+    /// quote isn't closed or the text starts with neither. The separator is ", " or " ".
+    public static List<string> Split(string rest, out string separator)
     {
         separator = ", ";
-        error = null;
         var args = new List<string>();
         int i = 0;
         while (i < rest.Length && char.IsWhiteSpace(rest[i])) i++;
         if (i == rest.Length) return args;
         bool commas = rest[i] == ',';
         if (commas) i++;
-        else if (i == 0) { error = "put a comma or a space before the arguments"; return null; }
+        else if (i == 0) return null;
         else separator = " ";
 
         var arg = new StringBuilder();
@@ -44,7 +43,7 @@ public static class TasArgs
             }
             arg.Append(c);
         }
-        if (quoted) { error = "a quote isn't closed"; return null; }
+        if (quoted) return null;
         string last = arg.ToString().Trim();
         if (last.Length > 0) args.Add(last);
         return args;

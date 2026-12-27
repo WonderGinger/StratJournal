@@ -20,7 +20,7 @@ public static class LabelSides
             case "below": return LabelSide.Below;
             case "left": return LabelSide.Left;
             case "right": return LabelSide.Right;
-            default: errors.Add($"side=\"{text}\" isn't above, below, left or right"); return null;
+            default: errors.Add(Mistakes.WrongValue("side", text, "above, below, left, right")); return null;
         }
     }
 }
@@ -41,10 +41,10 @@ public readonly record struct Duration(DurationKind Kind, int Frames = 0, string
 public sealed class Annotation
 {
     public AnnotationKind Kind { get; init; }
-    public string File { get; init; } = "";
-    public int Line { get; init; }
+    public string File { get; set; } = "";
+    public int Line { get; set; }
     /// The frame of the input line below the comment.
-    public int Anchor { get; init; }
+    public int Anchor { get; set; }
     public Duration Duration { get; set; }
     /// Frames to show before the anchor.
     public int Lead { get; set; }

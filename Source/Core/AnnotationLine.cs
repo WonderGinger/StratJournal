@@ -20,11 +20,8 @@ public sealed class AnnotationLine
     public string Separator { get; private set; } = ", ";
     public string Error { get; private set; }
 
-    /// Whether a comment is an annotation: its text, after the '#' (which may be stripped already, as
-    /// CelesteTAS does), starts with '@'.
-    public static bool IsAnnotation(string comment) => Body(comment) != null;
-
-    /// The annotation in a comment, or null if the comment isn't one.
+    /// The annotation in a comment, or null if the comment isn't one: its text, after the '#' (which
+    /// may be stripped already, as CelesteTAS does), starts with '@'.
     public static AnnotationLine Parse(string comment)
     {
         string body = Body(comment);
@@ -34,21 +31,24 @@ public sealed class AnnotationLine
         int i = 0;
         while (i < body.Length && char.IsLetterOrDigit(body[i])) i++;
         line.Kind = body.Substring(0, i);
-        if (line.Kind.Length == 0) { line.Error = "no kind after # @"; return line; }
+        if (line.Kind.Length == 0) return line;
 
-        var raw = TasArgs.Split(body.Substring(i), out string separator, out string error);
-        if (raw == null) { line.Error = $"{line.Kind}: {error}"; return line; }
+        var raw = TasArgs.Split(body.Substring(i), out string separator);
+        if (raw == null) { line.Error = Mistakes.Unreadable(line.Kind); return line; }
         line.Separator = separator;
         foreach (string arg in raw)
         {
             var option = OptionRegex.Match(arg);
             if (!option.Success) { line.Args.Add(TasArgs.Unquote(arg)); continue; }
             string name = option.Groups[1].Value;
-            if (line.Options.ContainsKey(name)) { line.Error = $"{name} is given twice"; return line; }
+            if (line.Options.ContainsKey(name)) { line.Error = Mistakes.Twice(name); return line; }
             line.Options[name] = TasArgs.Unquote(option.Groups[2].Value.Trim());
         }
         return line;
     }
+
+    /// The arguments as one text, as they're written.
+    public string Joined => string.Join(Separator, Args).Trim();
 
     /// The arguments from `skip` on as text to show, its typed `\n`s as line breaks.
     public string Shown(int skip = 0) => Shown(string.Join(Separator, Args.Skip(skip)));

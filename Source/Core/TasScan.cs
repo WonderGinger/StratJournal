@@ -104,7 +104,7 @@ public sealed class TasScan
         if (LoadArea != null || !name.Equals("console", StringComparison.OrdinalIgnoreCase)) return;
 
         // console load|hard|rmx2 <ID or SID> [room | x y [speedX speedY]]
-        var args = TasArgs.Split(line.Substring(i), out _, out _);
+        var args = TasArgs.Split(line.Substring(i), out _);
         if (args == null || args.Count < 2) return;
         var load = LoadCommand.Match(args[0]);
         if (!load.Success) return;
