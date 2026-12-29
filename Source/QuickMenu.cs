@@ -7,12 +7,10 @@ namespace Celeste.Mod.StratJournal;
 /// then Search. Pressed during a TAS, it stops the TAS first. Pressed again, it closes the menu.
 public static class QuickMenu
 {
-    // a stopped TAS takes a frame or two to let go of the level
-    const int StopWait = 30;
-
     static TextMenu menu;
     static Level paused;
-    static int waiting = -1;
+
+    static bool FrozenBySavestate => SpeedrunTool.SaveLoad.StateManager.Instance.State != SpeedrunTool.SaveLoad.State.None;
 
     /// Once per game update, from the manager's Engine.Update hook. Everything bound to
     /// it has to be held together, as with CelesteTAS's and SpeedrunTool's hotkeys.
@@ -20,20 +18,12 @@ public static class QuickMenu
     {
         bool pressed = RealInput.ComboPressed(StratJournalModule.Settings.QuickMenu);
         if (menu != null && Engine.Scene != paused) Forget();
-        if (pressed)
-        {
-            if (menu != null) { if (menu.Focused) Close(); }
-            else if (Engine.Scene is Level && TasBridge.Running)
-            {
-                if (StratJournalManager.Watching != null) StratJournalManager.StopWatching();
-                else TasBridge.Stop();
-                waiting = 0;
-            }
-            else if (Engine.Scene is Level level && level.CanPause) Open(level);
-        }
-        if (waiting < 0) return;
-        if (Engine.Scene is not Level now || ++waiting > StopWait) waiting = -1;
-        else if (!TasBridge.Running && now.CanPause) { waiting = -1; Open(now); }
+        if (!pressed) return;
+        if (menu is { Focused: true }) { Close(); return; }
+        if (menu != null || FrozenBySavestate || Engine.Scene is not Level level) return;
+        if (StratJournalManager.Watching != null) StratJournalManager.StopWatching();
+        else TasBridge.Stop();
+        if (level.CanPause) Open(level);
     }
 
     static void Open(Level level)

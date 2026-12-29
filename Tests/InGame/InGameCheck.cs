@@ -80,15 +80,28 @@ static class Viewer
     /// Where the mouse is, in the HUD's 1920×1080, and its button.
     public static Vector2 Mouse;
     public static bool Click;
+    /// A key held from the next frame drawn to the one after it.
+    public static Keys? Tap;
+    static bool tapping;
+
+    public static void Drawn()
+    {
+        if (tapping) Tap = null;
+        tapping = Tap != null;
+    }
+
+    /// How often the journal has read it.
+    public static int Reads;
 
     static FieldInfo Field(string name) => typeof(RealInput).GetField(name, BindingFlags.NonPublic | BindingFlags.Static);
     static readonly FieldInfo keyboard = Field("keyboard"), lastKeyboard = Field("lastKeyboard"), mouse = Field("mouse"), lastMouse = Field("lastMouse");
 
     public static void Update(Action _)
     {
+        Reads++;
         lastKeyboard.SetValue(null, keyboard.GetValue(null));
         lastMouse.SetValue(null, mouse.GetValue(null));
-        keyboard.SetValue(null, new KeyboardState(Held.ToArray()));
+        keyboard.SetValue(null, new KeyboardState((tapping ? Held.Append(Tap.Value) : Held).ToArray()));
         // the way back from RealInput.MousePosition
         var at = Vector2.Transform(Mouse, Engine.ScreenMatrix);
         mouse.SetValue(null, new MouseState((int)MathF.Round(at.X) + Engine.Viewport.X, (int)MathF.Round(at.Y) + Engine.Viewport.Y, 0,
@@ -109,7 +122,7 @@ static class Journal
     public static int Played => TasBridge.Played;
     public static int Total => TasBridge.TotalFrames;
     /// On its way to a frame, or not started yet.
-    public static bool Ready => Watching && !Seeking && !Settling && !TasBridge.PlayPending && TasBridge.Running && !TasBridge.FastForwarding;
+    public static bool Ready => Watching && !Seeking && !Settling && TasBridge.Running && !TasBridge.FastForwarding;
 }
 
 /// What played, an update at a time.
@@ -133,7 +146,7 @@ static class Watched
 
     public static void Update()
     {
-        if (!Journal.Watching || !TasBridge.Running || TasBridge.PlayPending || Journal.Seeking || TasBridge.FastForwarding || Engine.Scene is not Level level) return;
+        if (!Journal.Watching || !TasBridge.Running || Journal.Seeking || TasBridge.FastForwarding || Engine.Scene is not Level level) return;
         int played = Journal.Played;
         if (Order.Count == 0 || Order[^1] != played) { Order.Add(played); Speeds[played] = TasBridge.PlaybackSpeed; }
         Updates[played] = Updates.GetValueOrDefault(played) + 1;

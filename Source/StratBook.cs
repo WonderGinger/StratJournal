@@ -119,31 +119,13 @@ public class OuiStratJournal : Oui
     // the place to open the book at, once
     static Place returnTo;
 
-    /// Leaves the level as the pause menu's Save & Quit does (the session is saved, and it counts a
-    /// death as that does), and opens the book on the overworld after it.
-    public static void OpenFrom(Level level)
-    {
-        var session = level.Session;
-        session.InArea = true;
-        session.Deaths++;
-        session.DeathsInCurrentLevel++;
-        SaveData.Instance.AddDeath(session.Area);
-        Leave(level);
-    }
+    /// Leaves the level for the book, where it was when `place` says, else as it opens from the menu.
+    public static void OpenFrom(Level level) => OpenFrom(level, null);
 
-    /// Leaves the level a strat was watched in, and opens the book where it was. The level is paused
-    /// from here on.
-    static void ReturnFrom(Level level, Place place)
+    static void OpenFrom(Level level, Place place)
     {
-        returnTo = place;
+        (openOnMainMenu, returnTo) = (true, place);
         level.Paused = true;
-        Leave(level);
-    }
-
-    static void Leave(Level level)
-    {
-        openOnMainMenu = true;
-        // as Save & Quit does, so a slowed moment (a cutscene's) doesn't carry over to the overworld
 #pragma warning disable CS0618
         Engine.TimeRate = 1f;
 #pragma warning restore CS0618
@@ -154,8 +136,6 @@ public class OuiStratJournal : Oui
             hook.OnEnd?.Invoke();
     }
 
-    // a Save & Quit starts the overworld on the main menu; after OpenFrom, the book opens from there
-    // once it's ready, as its button would, so leaving the book goes back to the main menu
     public override bool IsStart(Overworld overworld, Overworld.StartMode start)
     {
         if (openOnMainMenu && start == Overworld.StartMode.MainMenu)
@@ -513,7 +493,7 @@ public class OuiStratJournal : Oui
     Action<Level> Return()
     {
         var place = new Place(text, query.Chapter, query.Category, room.Strats[strat].Path);
-        return level => ReturnFrom(level, place);
+        return level => OpenFrom(level, place);
     }
 
     // ---- the mouse ---------------------------------------------------------------------------

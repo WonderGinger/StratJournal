@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using static Celeste.Mod.StratJournal.InGame.InGameCheck;
@@ -14,7 +15,7 @@ namespace Celeste.Mod.StratJournal.InGame;
 /// null` waits for the next update.
 static class Checks
 {
-    const Keys PlayPause = Keys.F13, Forward = Keys.F14, Back = Keys.F15, Faster = Keys.F16, Slower = Keys.F17, Restart = Keys.F18, Stop = Keys.F19, FromHere = Keys.F20;
+    const Keys PlayPause = Keys.F13, Forward = Keys.F14, Back = Keys.F15, Faster = Keys.F16, Slower = Keys.F17, Restart = Keys.F18, Stop = Keys.F19, FromHere = Keys.F20, Quick = Keys.F21;
 
     // the strat the viewer's controls are tried on
     static JournalEntry entry;
@@ -50,13 +51,15 @@ static class Checks
 
     public static IEnumerator All()
     {
-        On.Monocle.Engine.Draw += (orig, self, time) => { orig(self, time); draws++; };
+        On.Monocle.Engine.Draw += (orig, self, time) => { orig(self, time); draws++; Viewer.Drawn(); };
         var s = StratJournalModule.Settings;
         foreach (var (binding, key) in new[] { (s.PlaybackPlayPause, PlayPause), (s.PlaybackStepForward, Forward), (s.PlaybackStepBack, Back), (s.PlaybackFaster, Faster),
-            (s.PlaybackSlower, Slower), (s.PlaybackRestart, Restart), (s.PlaybackStop, Stop), (s.PlaybackPlayFromHere, FromHere) })
+            (s.PlaybackSlower, Slower), (s.PlaybackRestart, Restart), (s.PlaybackStop, Stop), (s.PlaybackPlayFromHere, FromHere), (s.QuickMenu, Quick) })
             (binding.Keys, binding.Buttons) = (new List<Keys> { key }, new List<Buttons>());
 
-        var strats = JournalIndex.Load(Environment.GetEnvironmentVariable("STRATJOURNAL_STRATS")).Where(e => e.Listed && e.LoadsLevel).ToList();
+        string folder = Environment.GetEnvironmentVariable("STRATJOURNAL_STRATS");
+        (s.Folders, s.AuthorMode) = (new List<string> { folder }, true);
+        var strats = JournalIndex.Load(folder).Where(e => e.Listed && e.LoadsLevel).ToList();
         if (strats.FirstOrDefault(HasEverything) is not { } strat)
         {
             Note(false, $"none of the {strats.Count} strats has a ***S, # @Speed, # @Pause and variations, with frames between them");
@@ -75,10 +78,13 @@ static class Checks
         yield return SeeksThatPlayOn();
         yield return Restarts();
         yield return TheTimingToggle();
+        yield return TapsInSlowMotion();
         yield return Variations();
         yield return Stopping();
         yield return PlayingFromHere();
+        yield return TheQuickMenu();
         foreach (var other in strats.Where(e => e != strat)) yield return PlaysThrough(other);
+        yield return ToTheJournalAndBack();
         Note(Watched.Moved.Count == 0 && Watched.Compared > 1000, $"Madeline was in the same place on every frame, {Watched.Compared} compared; not on: {string.Join(", ", Watched.Moved.Take(20))}");
     }
 
@@ -90,6 +96,10 @@ static class Checks
         Watched.Clear();
         yield return Until(() => !Journal.Settling, "it plays on once the game is steady", 15);
         Note(at <= 2 && Journal.Played <= at + 2, $"nothing plays while it settles: from {at} to {Journal.Played}");
+        int draw = draws;
+        yield return Until(() => draws > draw && Journal.Played > start, "", said: false);
+        // the game makes up for slow frames by playing several at once
+        Note(Journal.Played <= start + 5, $"nor is a bunch of it gone by the first frame drawn: at {Journal.Played}, from {start}");
         yield return ToTheEnd(at + 1);
     }
 
@@ -139,7 +149,7 @@ static class Checks
     static IEnumerator PausingAndStepping()
     {
         yield return Until(() => Journal.Played >= start + 15, $"it reaches {start + 15}");
-        int at = Journal.Played + 1;
+        int at = Journal.Played;
         yield return Press(PlayPause);
         yield return Arrived("pausing");
         Note(Journal.Played == at && TasBridge.Paused && !Journal.AuthorTiming, $"it's paused on the frame it was pressed on: {Journal.Played}, pressed on {at}");
@@ -227,11 +237,14 @@ static class Checks
         int[] targets = { start / 2, save, save + 1, calm + 5, pause, pause + 1, start, save - 1, end, start + 5, 1 };
         int landed = 0, played = 0, plays = 0;
         var wrong = new List<string>();
+        List<long> pastTheSavestate = new(), fromTheStart = new();
         for (int round = 0; round < 3; round++)
             foreach (int target in targets)
             {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
                 yield return ClickBar(target);
                 yield return Arrived($"seeking to {target}");
+                (target > save ? pastTheSavestate : fromTheStart).Add(clock.ElapsedMilliseconds);
                 int at = Journal.Played;
                 yield return Updates(5);
                 if (at == target && Journal.Played == target && TasBridge.Paused) landed++;
@@ -246,6 +259,9 @@ static class Checks
                 else wrong.Add($"played from {target} to {Journal.Played} in 10 drawn frames");
             }
         Note(landed == 3 * targets.Length, $"seeks land paused on their frame: {landed} of {3 * targets.Length}");
+        // the first one past it makes the savestate
+        pastTheSavestate.RemoveAt(0);
+        Note(pastTheSavestate.Average() < fromTheStart.Average(), $"the savestate makes them quicker: {pastTheSavestate.Average():0} ms past it, {fromTheStart.Average():0} ms before it");
         Note(played == plays, $"and play on at normal speed: {played} of {plays} {string.Join("; ", wrong)}");
 
         yield return ClickBar(0);
@@ -334,6 +350,25 @@ static class Checks
         }
     }
 
+    // CelesteTAS skips the game's updates between slow frames; a tap as short as one of them still counts
+    static IEnumerator TapsInSlowMotion()
+    {
+        float slowest = SpeedLines().Min(s => s.Speed);
+        int slow = SpeedLines().First(s => s.Speed == slowest).Frame;
+        int seen = 0;
+        const int Times = 8;
+        for (int i = 0; i < Times; i++)
+        {
+            yield return Press(Restart);
+            yield return Until(() => Journal.Ready && Journal.Played > start && Journal.Played < slow, "restarting", said: false);
+            yield return Until(() => Journal.Played >= slow + 2 + i % 4, "reaching the slow part", said: false);
+            yield return Tap(PlayPause);
+            yield return Until(() => Journal.Ready && TasBridge.Paused, "", 2, said: false);
+            if (TasBridge.Paused && !Journal.AuthorTiming) seen++;
+        }
+        Note(slowest < 1f && seen == Times, $"at {slowest}x every tap counts: {seen} of {Times}");
+    }
+
     static IEnumerator Variations()
     {
         var run = StratJournalManager.Variations;
@@ -375,21 +410,91 @@ static class Checks
         yield return Updates(10);
         StratJournalManager.Watch(entry);
         yield return Until(() => Journal.Ready && Journal.Played >= start + 10, "a watch to play from");
-        var madeline = Monocle.Engine.Scene.Tracker.GetEntity<global::Celeste.Player>();
+        var speedrunTool = SpeedrunTool.SpeedrunToolSettings.Instance;
+        speedrunTool.Enabled = false;
+        int at = Journal.Played;
+        yield return Press(FromHere);
+        yield return Until(() => Journal.Played >= at + 10, "with SpeedrunTool off, Play From Here leaves the strat playing");
+        speedrunTool.Enabled = true;
+        // its type's name isn't the same in every version
+        var freezes = typeof(SpeedrunTool.SpeedrunToolSettings).GetProperty("FreezeAfterLoadStateType");
+        var before = freezes.GetValue(speedrunTool);
+        freezes.SetValue(speedrunTool, Enum.Parse(freezes.PropertyType, "On"));
+
+        var where = Madeline.ExactPosition;
         yield return Press(FromHere);
         yield return Until(() => !Journal.Watching && !TasBridge.Running, "Play From Here ends the watch");
-        madeline = (Monocle.Engine.Scene as Level)?.Tracker.GetEntity<global::Celeste.Player>();
-        Note(madeline is { Dead: false }, "and leaves Madeline in the level");
+        Note(Madeline is { Dead: false } && Vector2.Distance(Madeline.ExactPosition, where) < 8, "and leaves Madeline where she was");
+        yield return Updates(30);
+
+        yield return Until(() => Frozen == SpeedrunTool.SaveLoad.State.Waiting, "SpeedrunTool holds the game until a key is pressed");
+        yield return Press(Quick);
+        yield return Updates(3);
+        var level = (Level)Monocle.Engine.Scene;
+        Note(Frozen == SpeedrunTool.SaveLoad.State.Waiting && !level.Paused && level.Entities.FindFirst<TextMenu>() == null, "and the quick menu stays closed meanwhile");
+        SpeedrunTool.ModInterop.SaveLoadControlInterop.SaveLoadControlExports.ClearState();
+        yield return Until(() => Frozen == SpeedrunTool.SaveLoad.State.None, "clearing the savestate ends the wait");
+        freezes.SetValue(speedrunTool, before);
+        yield return Updates(30);
     }
+
+    static SpeedrunTool.SaveLoad.State Frozen => SpeedrunTool.SaveLoad.StateManager.Instance.State;
+    static global::Celeste.Player Madeline => Monocle.Engine.Scene.Tracker.GetEntity<global::Celeste.Player>();
+
+    static IEnumerator TheQuickMenu()
+    {
+        StratJournalManager.Watch(entry);
+        yield return Until(() => Journal.Ready && Journal.Played >= start + 10, "a watch to open the quick menu in");
+        yield return Press(Quick);
+        yield return Updates(3);
+        var level = (Level)Monocle.Engine.Scene;
+        Note(!Journal.Watching && !TasBridge.Running && level.Paused && level.Entities.FindFirst<TextMenu>() is { Focused: true }, "the quick menu's key ends the watch and opens it");
+        yield return Press(Quick);
+        yield return Updates(3);
+        Note(!level.Paused && level.Entities.FindFirst<TextMenu>() == null, "and again closes it");
+    }
+
+    static OuiStratJournal Book => (Monocle.Engine.Scene as Overworld)?.Current as OuiStratJournal is { Focused: true } book ? book : null;
+    static object Call(object on, string method, params object[] with) =>
+        on.GetType().GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance).Invoke(on, with);
+
+    static IEnumerator ToTheJournalAndBack()
+    {
+        StratJournalManager.StopWatching();
+        yield return Updates(10);
+        var level = (Level)Monocle.Engine.Scene;
+        int deaths = level.Session.Deaths;
+        OuiStratJournal.OpenFrom(level);
+        yield return Until(() => Book != null, "Open Journal in a level goes to the journal", 20);
+        Note(level.Session.InArea && level.Session.Deaths == deaths && SaveData.Instance.CurrentSession_Safe == level.Session, "with the chapter still in progress, and no death counted");
+        Call(Book, "Choose", entry.Path);
+        string page = (string)Field(Book, "stratTitle") + Field(Book, "roomTitle");
+        Call(Book, "Pick");
+        yield return Until(() => Journal.Ready && Journal.Played > start, "its Watch plays the strat", 20);
+        yield return Press(Stop);
+        yield return Until(() => Book != null, "Stop goes back to the journal", 20);
+        Note((string)Field(Book, "stratTitle") + Field(Book, "roomTitle") == page, $"on the page it was on: {page}");
+    }
+
+    static object Field(object of, string name) => of.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(of);
 
     // ---- the viewer ------------------------------------------------------------------
 
+    /// As short as a tap can be: the journal reads it once.
     static IEnumerator Press(Keys key)
     {
         Viewer.Held.Add(key);
-        yield return null;
+        int read = Viewer.Reads + 1;
+        while (Viewer.Reads < read) yield return null;
         Viewer.Held.Remove(key);
-        yield return null;
+        while (Viewer.Reads < read + 1) yield return null;
+    }
+
+    /// Down for one frame of the screen, whether or not the game updates in it.
+    static IEnumerator Tap(Keys key)
+    {
+        Viewer.Tap = key;
+        while (Viewer.Tap != null) yield return null;
     }
 
     static IEnumerator Click(Vector2 at)

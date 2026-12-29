@@ -33,6 +33,7 @@ public sealed class PlaybackBar : Entity
     public override void Render()
     {
         var viewing = StratJournalManager.Viewing;
+        viewing?.Drawn();
         bool watching = viewing != null && (TasBridge.Running || viewing.SeekingTo != null);
         alpha = Calc.Approach(alpha, watching && PlaybackControls.BarShown ? 1f : 0f, Engine.RawDeltaTime * 5f);
         if (alpha <= 0f || !watching) return;

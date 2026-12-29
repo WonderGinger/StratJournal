@@ -22,7 +22,6 @@ public class StratJournalModule : EverestModule
 
     public override void Load()
     {
-        TasBridge.Check();
         StratJournalManager.Load();
         OuiStratJournal.Load();
     }

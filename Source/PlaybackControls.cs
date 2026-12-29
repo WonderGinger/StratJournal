@@ -51,7 +51,6 @@ public static class PlaybackControls
     /// from here.
     public static bool Leaves()
     {
-        GhostFrames.Record();
         // the mouse picks frames on the bar
         Engine.Instance.IsMouseVisible = true;
         idle++;

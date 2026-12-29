@@ -162,13 +162,11 @@ public static class StratJournalMenus
         if (close != null) page.OnESC = page.OnCancel = page.OnPause = close;
         page.Add(new TextMenu.Header(Dialog.Clean(DialogIds.JournalId)));
 
-        // where the pause menu's Save & Quit is off, so is this
         var open = Button(Dialog.Clean(DialogIds.OpenJournalId), () =>
         {
             page.Focused = false;
             OuiStratJournal.OpenFrom(level);
         });
-        open.Disabled = level.SaveQuitDisabled || level.Tracker.GetEntity<Player>()?.StateMachine.State == Player.StReflectionFall;
         page.Add(open);
 
         void Group(string heading, IEnumerable<JournalEntry> group)

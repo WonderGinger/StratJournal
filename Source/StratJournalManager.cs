@@ -49,15 +49,15 @@ public static class StratJournalManager
     // connects or opens one, so its play key would keep playing the strat
     static string fileBefore;
     static string shownErrors;
-    // where the viewer's Stop goes from the level (back to the book), or null to stay in it; and the
-    // same once stopped, until there's a level to leave (it was still loading)
-    static Action<Level> afterStop, leaving;
+    // where the viewer's Stop goes from the level (back to the book), or null to stay in it
+    static Action<Level> afterStop;
     // the Frame Checker results last read, and whose they are
     static (string Strat, StratResults Results) read;
 
     public static void Load()
     {
         JournalFetch.Recover(FetchedPath);
+        TasBridge.Load(EachFrame, RebuildTimeline);
         On.Monocle.Engine.Update += OnEngineUpdate;
         Everest.Events.LevelLoader.OnLoadingThread += AnnotationLayers.AddTo;
         // once the chapters are loaded: listing the strats looks theirs up
@@ -69,11 +69,13 @@ public static class StratJournalManager
         typeof(TasApi).ModInterop();
         typeof(FrameCheckerImports).ModInterop();
         typeof(SpeedrunToolImports).ModInterop();
+        RebuildTimeline();
     }
 
     public static void Unload()
     {
         StopWatching();
+        TasBridge.Unload();
         On.Monocle.Engine.Update -= OnEngineUpdate;
         Everest.Events.LevelLoader.OnLoadingThread -= AnnotationLayers.AddTo;
         Everest.Events.GameLoader.OnLoadThread -= StratFetch.StartIfEmpty;
@@ -235,8 +237,7 @@ public static class StratJournalManager
             else variation = null;
         }
 
-        int saveLine = Seeking.CanSeek(scan) ? Seeking.SavePoint(scan).Line : 0;
-        if (!WritePlayback(entry.Path, scan, PlaybackPlan.FromStart(saveLine))) return false;
+        if (!Write(PlaybackFile.FromStart(entry.Path, scan, PlaybackPath))) return false;
 
         if (Watching == null && !JournalSources.SamePath(TasBridge.FilePath, PlaybackPath)) fileBefore = TasBridge.FilePath;
         (Watching, Variation) = (entry, variation);
@@ -247,8 +248,6 @@ public static class StratJournalManager
         PlaybackControls.Began();
         // not on Restart: the viewer may have hidden Frame Checker's overlay
         if (!again) (imported, afterStop) = (default, then);
-        leaving = null;
-        TasBridge.Play(PlaybackPath);
         return true;
     }
 
@@ -258,7 +257,7 @@ public static class StratJournalManager
     public static bool PlayTo(TasScan scan, int played, bool author)
     {
         if (Watching == null || playback == null || !Seeking.CanSeek(scan)) return false;
-        if (!WritePlayback(playback.Strat, scan, Seeking.Plan(scan, played, author))) return false;
+        if (!Write(PlaybackFile.ToFrame(playback.Strat, scan, PlaybackPath, played, author))) return false;
         TasBridge.Play(PlaybackPath);
         return true;
     }
@@ -272,11 +271,10 @@ public static class StratJournalManager
     /// Whether the strat being watched has `# @Speed` or `# @Pause` lines (the bar's toggle).
     public static bool HasAuthorTiming { get; private set; }
 
-    static bool WritePlayback(string strat, TasScan scan, PlaybackPlan plan)
+    static bool Write(PlaybackFile file)
     {
         try
         {
-            var file = PlaybackFile.Build(strat, scan, PlaybackPath, plan);
             SafeFile.Write(PlaybackPath, string.Join(Environment.NewLine, file.Lines) + Environment.NewLine);
             playback = file;
             return true;
@@ -298,48 +296,53 @@ public static class StratJournalManager
             || Engine.Scene is not Level { Paused: false } || SpeedrunToolImports.SaveState == null) return;
         // switched off, SpeedrunTool would save and never let go of the frame
         if (SpeedrunTool.SpeedrunToolSettings.Instance is not { Enabled: true }) { Say(Dialog.Clean(DialogIds.NotSavedHereId)); return; }
-        TasBridge.StopThen(() =>
-        {
-            if (!SpeedrunToolImports.SaveState()) Say(Dialog.Clean(DialogIds.NotSavedHereId));
-        });
-        StopWatching(stopTas: false);
+        StopWatching();
+        if (!SpeedrunToolImports.SaveState()) Say(Dialog.Clean(DialogIds.NotSavedHereId));
     }
 
     /// The viewer's Stop: ends the watch and goes back to where it began, before the level updates
     /// with their input.
     public static void Stop()
     {
-        if (afterStop is not { } leave) { StopWatching(); return; }
-        TasBridge.StopThen(() =>
-        {
-            if (Engine.Scene is Level level) leave(level);
-            else leaving = leave;
-        });
-        StopWatching(stopTas: false);
+        if (Engine.Scene is not Level level) return;
+        var leave = afterStop;
+        StopWatching();
+        leave?.Invoke(level);
     }
 
-    public static void StopWatching(bool stopTas = true)
+    public static void StopWatching()
     {
         if (Watching == null) return;
-        if (stopTas) TasBridge.Stop();
+        TasBridge.Stop();
         Watching = null;
         Viewing = null;
         Variation = null;
         Variations = null;
         afterStop = null;
         PlaybackControls.Ended();
-        if (fileBefore != null) TasBridge.GiveBack(fileBefore, PlaybackPath);
+        if (fileBefore != null && JournalSources.SamePath(TasBridge.FilePath, PlaybackPath)) TasBridge.FilePath = fileBefore;
         fileBefore = null;
     }
 
     static void OnEngineUpdate(On.Monocle.Engine.orig_Update orig, Engine self, GameTime gameTime)
     {
         orig(self, gameTime);
-        if (TasBridge.TakeParsed()) RebuildTimeline();
+        if (!TasBridge.RunsEachFrame) EachFrame();
+        if (Viewing == null) return;
+        GhostFrames.Record();
+        Viewing.Updated();
+    }
+
+    static void EachFrame()
+    {
         RealInput.Update();
         QuickMenu.Update();
-        if (leaving is { } leave && Engine.Scene is Level loaded) { leaving = null; leave(loaded); }
-        if (Viewing != null && !Viewing.Update(PlaybackControls.Leaves, PlaybackControls.Update)) StopWatching(stopTas: false);
+        if (Viewing == null) return;
+        if (!Viewing.Underway()) { StopWatching(); return; }
+        // a restart plays from this frame on
+        if (PlaybackControls.Leaves()) { Viewing?.Underway(); return; }
+        if (Viewing.SeekingTo == null) PlaybackControls.Update();
+        Viewing.Go();
     }
 
     // ---- Frame Checker variations ------------------------------------------------------
