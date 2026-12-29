@@ -5,11 +5,6 @@ using Monocle;
 
 namespace Celeste.Mod.StratJournal;
 
-/// While watching a strat with Frame Checker durations, its trials are picked with the mouse on
-/// Frame Checker's boxes: where each value of a range ends its line, from the trials with the values
-/// playing on the ranges before it. Hovering a box outlines it with "frame n of m"; clicking it
-/// watches that value (StratJournalManager.Pick). The values playing are lightly filled (an
-/// outline would sit on Frame Checker's own).
 public static class VariationPicker
 {
     static readonly Color Mint = AnnotationLayers.FrameCheckerColor;
@@ -21,15 +16,12 @@ public static class VariationPicker
     static (TasScan Scan, FrameCheckerRun Run) builtFor;
     static int hovered = -1;
 
-    /// Once a game update while watching, before the bar takes the mouse: true when a click here
-    /// picked a value.
     public static bool Update()
     {
         hovered = -1;
         if (!Active() || Engine.Scene is not Level level) return false;
         var at = RealInput.MousePosition;
         if (PlaybackControls.OverBar(at) || PlaybackControls.Toggle.Contains((int)at.X, (int)at.Y)) return false;
-        // the box under the mouse; where several overlap, the one whose middle is nearest
         float nearest = float.MaxValue;
         for (int i = 0; i < targets.Count; i++)
         {
@@ -40,26 +32,24 @@ public static class VariationPicker
         }
         if (hovered < 0 || !RealInput.LeftPressed) return false;
         var target = targets[hovered];
-        if (target.Playing || !StratJournalManager.Pick(target.Range, target.Value)) return false;
+        if (target.Playing || !StratWatch.Pick(target.Range, target.Value)) return false;
         Audio.Play(SFX.ui_main_button_select);
         return true;
     }
 
-    // watching a strat with variations, not seeking or dragging; the targets worked out again when
-    // the lines playing or the results change
     static bool Active()
     {
-        if (StratJournalManager.Viewing is not { SeekingTo: null } || PlaybackControls.Dragging
-            || !StratJournalManager.CanSeek || StratJournalManager.Variations is not { } run) return false;
-        if (builtFor != (StratJournalManager.PlayingScan, run)) Build(run);
+        if (StratWatch.Viewing is not { SeekingTo: null } || PlaybackControls.Dragging
+            || !StratWatch.CanSeek || StratWatch.Variations is not { } run) return false;
+        if (builtFor != (StratWatch.PlayingScan, run)) Build(run);
         return targets.Count > 0;
     }
 
     static void Build(FrameCheckerRun run)
     {
-        builtFor = (StratJournalManager.PlayingScan, run);
+        builtFor = (StratWatch.PlayingScan, run);
         targets.Clear();
-        var playing = StratJournalManager.PlayingValues();
+        var playing = StratWatch.PlayingValues();
         var ranges = run.Ranges();
         for (int range = 0; range < ranges.Count && range < playing.Count; range++)
         {
@@ -69,16 +59,14 @@ public static class VariationPicker
         }
     }
 
-    // a target's box on the HUD
     static (Vector2 TopLeft, Vector2 BottomRight) Box(Level level, Target target)
     {
-        var (topLeft, bottomRight) = AnnotationLayers.EndBox(target.X, target.Y);
+        var (topLeft, bottomRight) = AnnotationLayers.FrameCheckerBox(target.X, target.Y);
         // mirror mode swaps the sides
         Vector2 a = AnnotationLayers.WorldToHud(level, topLeft), b = AnnotationLayers.WorldToHud(level, bottomRight);
         return (Vector2.Min(a, b), Vector2.Max(a, b));
     }
 
-    /// Draws the hovered box and the playing ones, over the level.
     public sealed class Layer : Entity
     {
         public Layer()
@@ -88,7 +76,7 @@ public static class VariationPicker
 
         public override void Render()
         {
-            if (Scene is not Level level || StratJournalManager.Watching == null || !Active()) return;
+            if (Scene is not Level level || StratWatch.Watching == null || !Active()) return;
             for (int i = 0; i < targets.Count; i++)
             {
                 var target = targets[i];

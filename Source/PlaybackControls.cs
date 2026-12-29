@@ -5,35 +5,25 @@ using Monocle;
 
 namespace Celeste.Mod.StratJournal;
 
-/// The viewer's keys and mouse while the journal plays a strat (never for a TAS run from Studio):
-/// play and pause, a frame either way, slower speeds, restart, stop, and seeking on the bar. What
-/// they do to the playback is the Viewing's.
 public static class PlaybackControls
 {
-    // updates the bar stays up after the last input, while playing
-    const int ShowFor = 120;
-    // updates after the last step back before seeking, so held steps seek once
-    const int StepBackWait = 12;
+    const int FramesShownAfterInput = 120;
+    const int FramesToGatherSteps = 12;
 
     public static int StepBackPending { get; private set; }
-    /// Dragging along the bar, and the frame under the mouse.
     public static bool Dragging { get; private set; }
     public static int DragFrame { get; private set; }
-    /// Where the bar's track is, in the HUD, set by the bar as it draws.
     public static Rectangle Track { get; set; }
-    /// Where the bar's author-timing toggle is (on while Viewing.AuthorTiming), set by the bar.
     public static Rectangle Toggle { get; set; }
 
-    public static bool BarShown => Dragging || Viewing is not { Playing: true, SeekingTo: null } || idle < ShowFor;
+    public static bool BarShown => Dragging || Viewing is not { Playing: true, SeekingTo: null } || idle < FramesShownAfterInput;
 
-    static Viewing Viewing => StratJournalManager.Viewing;
+    static Viewing Viewing => StratWatch.Viewing;
 
     static KeyRepeat stepForward, stepBack;
-    // updates since the viewer last did anything
     static int idle, backWait;
     static bool mouseSaved, mouseWasVisible;
 
-    /// A viewing began.
     public static void Began()
     {
         if (!mouseSaved) (mouseSaved, mouseWasVisible) = (true, Engine.Instance.IsMouseVisible);
@@ -47,28 +37,23 @@ public static class PlaybackControls
         mouseSaved = false;
     }
 
-    /// First in an update while a strat plays: true when the viewer stops it, restarts it or plays
-    /// from here.
     public static bool Leaves()
     {
-        // the mouse picks frames on the bar
         Engine.Instance.IsMouseVisible = true;
         idle++;
         if (RealInput.Changed || RealInput.MouseMoved) idle = 0;
 
         var settings = StratJournalModule.Settings;
         bool seeking = Viewing.SeekingTo != null;
-        // Play From Here's combo goes before Stop and Restart, as it may have their button in it; as
-        // a single key it goes after them, so a key they share stays theirs
-        if (!seeking && RealInput.ComboPressed(settings.PlaybackPlayFromHere, atLeast: 2)) StratJournalManager.PlayFromHere();
-        else if (RealInput.Pressed(settings.PlaybackStop) || RealInput.KeyPressed(Keys.Escape)) StratJournalManager.Stop();
-        else if (RealInput.Pressed(settings.PlaybackRestart)) StratJournalManager.Watch(StratJournalManager.Watching);
-        else if (!seeking && RealInput.ComboPressed(settings.PlaybackPlayFromHere)) StratJournalManager.PlayFromHere();
+        // a combo goes first, as it may have Stop's or Restart's button in it; a key they share stays theirs
+        if (!seeking && RealInput.ComboPressed(settings.PlaybackPlayFromHere, atLeast: 2)) StratWatch.PlayFromHere();
+        else if (RealInput.Pressed(settings.PlaybackStop) || RealInput.KeyPressed(Keys.Escape)) StratWatch.Stop();
+        else if (RealInput.Pressed(settings.PlaybackRestart)) StratWatch.Watch(StratWatch.Watching);
+        else if (!seeking && RealInput.ComboPressed(settings.PlaybackPlayFromHere)) StratWatch.PlayFromHere();
         else return false;
         return true;
     }
 
-    /// The rest, not while a seek is on its way.
     public static void Update()
     {
         var settings = StratJournalModule.Settings;
@@ -76,13 +61,13 @@ public static class PlaybackControls
         if (RealInput.Pressed(settings.PlaybackFaster)) ChangeSpeed(-1);
         if (RealInput.Pressed(settings.PlaybackSlower)) ChangeSpeed(1);
         if (stepForward.Update(RealInput.Down(settings.PlaybackStepForward))) Viewing.StepForward();
-        if (stepBack.Update(RealInput.Down(settings.PlaybackStepBack)) && StratJournalManager.CanSeek)
+        if (stepBack.Update(RealInput.Down(settings.PlaybackStepBack)) && StratWatch.CanSeek)
         {
             Viewing.Pause();
             StepBackPending++;
             backWait = 0;
         }
-        if (StepBackPending > 0 && !stepBack.Held && ++backWait >= StepBackWait)
+        if (StepBackPending > 0 && !stepBack.Held && ++backWait >= FramesToGatherSteps)
         {
             int to = TasBridge.Played - StepBackPending;
             StepBackPending = 0;
@@ -106,7 +91,7 @@ public static class PlaybackControls
             Viewing.ToggleAuthorTiming();
             return;
         }
-        if (!Dragging && OverBar(at) && RealInput.LeftPressed && StratJournalManager.CanSeek)
+        if (!Dragging && OverBar(at) && RealInput.LeftPressed && StratWatch.CanSeek)
         {
             Dragging = true;
             Viewing.Scrub();
@@ -115,11 +100,9 @@ public static class PlaybackControls
         DragFrame = FrameAt(at.X);
         if (RealInput.LeftDown) return;
         Dragging = false;
-        // scrubbing lands paused
         Viewing.SeekTo(DragFrame);
     }
 
-    /// Whether a point of the HUD is on the bar's track (or near enough to grab it).
     public static bool OverBar(Vector2 at)
     {
         var track = Track;
@@ -127,7 +110,6 @@ public static class PlaybackControls
             && at.Y >= track.Top - 24 && at.Y <= track.Bottom + 24;
     }
 
-    /// The frame at a point along the bar's track.
     static int FrameAt(float x)
     {
         var track = Track;

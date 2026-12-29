@@ -6,9 +6,6 @@ using Monocle;
 
 namespace Celeste.Mod.StratJournal;
 
-/// Draws the playing TAS's annotations for the frame on screen: zones and markers in the room's
-/// pixels, captions and labels in the HUD (1920×1080). What shows depends only on the frame, so
-/// savestates, stepping back and restarts need nothing special.
 public static class AnnotationLayers
 {
     static readonly Color Accent = Calc.HexToColor("ffd84a");
@@ -25,16 +22,14 @@ public static class AnnotationLayers
         level.Add(new VariationPicker.Layer());
     }
 
-    /// The playing TAS's timeline, when it's a strat (it has # @lines) and annotations are on.
     static AnnotationTimeline Showing()
     {
-        var timeline = StratJournalManager.Timeline;
+        var timeline = TasAnnotations.Timeline;
         bool show = StratJournalModule.Settings.Annotations && timeline.HasAnnotationLines
             && TasBridge.Running && !TasBridge.FastForwarding;
         return show ? timeline : null;
     }
 
-    /// Fills `into` with the annotations showing now; false when there are none.
     static bool Active(List<Annotation> into)
     {
         into.Clear();
@@ -86,8 +81,7 @@ public static class AnnotationLayers
         static readonly CachedText<float> speedText = new(Speed);
 
         float top, bottom, center;
-        // by LabelSide
-        readonly float[] besidePlayer = new float[4];
+        readonly float[] stackedBySide = new float[4];
 
         public HudLayer()
         {
@@ -98,11 +92,11 @@ public static class AnnotationLayers
         {
             if (Scene is not Level level || Showing() is not AnnotationTimeline timeline) return;
             (top, bottom, center) = (CaptionsTop, CaptionsBottom, float.NaN);
-            Array.Fill(besidePlayer, float.NaN);
+            Array.Fill(stackedBySide, float.NaN);
             if (timeline.SectionAt(TasBridge.Frame) is string section)
                 Text(section, new Vector2(Middle, SectionTop), new Vector2(0.5f, 0f), LabelScale, SectionColor);
             PlaybackSpeed();
-            if (StratJournalManager.Viewing is { Pausing: Pause pause } viewing) PauseBar(pause, viewing.PauseProgress);
+            if (StratWatch.Viewing is { Pausing: Pause pause } viewing) PauseBar(pause, viewing.PauseProgress);
             if (!Active(active)) return;
             foreach (var a in active)
                 switch (a.Kind)
@@ -111,7 +105,7 @@ public static class AnnotationLayers
                     case TextKind: Caption(a); break;
                     case CheckKind: Check(level, a); break;
                     case MarkerKind: Label(a, Beside(level, a.X - 13, a.Y - 13, a.X + 14, a.Y + 14, a.Side)); break;
-                    case ZoneKind: Label(a, Beside(level, a.X, a.Y, a.X + a.Width, a.Y + a.Height, a.Side, ZoneGap)); break;
+                    case ZoneKind: Label(a, Beside(level, a.X, a.Y, a.X + a.Width, a.Y + a.Height, a.Side, ZoneHudGap)); break;
                 }
         }
 
@@ -171,7 +165,7 @@ public static class AnnotationLayers
             float height = ActiveFont.HeightOf(a.Text) * LabelScale;
             bool sideways = a.Side is LabelSide.Left or LabelSide.Right;
             if (sideways) justify.Y = 0f;
-            ref float stacked = ref besidePlayer[(int)a.Side];
+            ref float stacked = ref stackedBySide[(int)a.Side];
             if (float.IsNaN(stacked)) stacked = sideways ? -height / 2 : 0;
             Text(a.Text, at + new Vector2(0, a.Side == LabelSide.Above ? -stacked : stacked), justify, LabelScale, Color.White);
             stacked += height;
@@ -197,28 +191,25 @@ public static class AnnotationLayers
         }
     }
 
-    // the player's hitbox, then gaps: in HUD pixels, but the player's in game pixels
-    const float HitboxHalfWidth = 4, HitboxHeight = 11, BoxGap = 8, ZoneGap = 4, PlayerGap = 5;
+    const float HitboxHalfWidth = 4, HitboxHeight = 11, BoxHudGap = 8, ZoneHudGap = 4, PlayerGap = 5;
     const float HudScale = 6;
 
     static (Vector2 TopLeft, Vector2 BottomRight) Hitbox(Vector2 feet) =>
         (new Vector2(feet.X - HitboxHalfWidth, feet.Y - HitboxHeight), new Vector2(feet.X + HitboxHalfWidth, feet.Y));
 
-    /// The box Frame Checker's overlay draws for a value: Madeline's hitbox at the rounded position.
-    public static (Vector2 TopLeft, Vector2 BottomRight) EndBox(float x, float y) => Hitbox(new Vector2(MathF.Round(x), MathF.Round(y)));
+    public static (Vector2 TopLeft, Vector2 BottomRight) FrameCheckerBox(float x, float y) => Hitbox(new Vector2(MathF.Round(x), MathF.Round(y)));
 
     static (Vector2 At, Vector2 Justify) BesideBoxes(Level level, Annotation check)
     {
         Vector2 topLeft = new(float.MaxValue), bottomRight = new(float.MinValue);
         foreach (var (_, x, y) in check.Ends)
         {
-            var box = EndBox(x, y);
+            var box = FrameCheckerBox(x, y);
             (topLeft, bottomRight) = (Vector2.Min(topLeft, box.TopLeft), Vector2.Max(bottomRight, box.BottomRight));
         }
-        return Beside(level, topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y, check.Side, BoxGap);
+        return Beside(level, topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y, check.Side, BoxHudGap);
     }
 
-    /// Where a label goes on one side of a box in the room, `gap` HUD pixels from the middle of that edge.
     static (Vector2 At, Vector2 Justify) Beside(Level level, float left, float top, float right, float bottom, LabelSide side, float gap = 0)
     {
         float middleX = (left + right) / 2, middleY = (top + bottom) / 2;
@@ -236,7 +227,7 @@ public static class AnnotationLayers
     static void Text(string text, Vector2 at, Vector2 justify, float scale, Color color) =>
         ActiveFont.DrawOutline(text, at, justify, Vector2.One * scale, color, Stroke, Color.Black);
 
-    /// A world position on the HUD, scaled the way Level.Render scales the room onto the screen.
+    // the sums Level.Render draws the room with
     public static Vector2 WorldToHud(Level level, Vector2 world)
     {
         var size = new Vector2(320f, 180f);

@@ -3,64 +3,53 @@ using Monocle;
 
 namespace Celeste.Mod.StratJournal;
 
-/// One watch of a strat, until it's stopped or restarted: the only code that pauses, resumes or steps CelesteTAS.
 public sealed class Viewing
 {
     public static readonly string[] SpeedNames = { "1x", "1/2x", "1/4x", "1/8x" };
     const int FramesToSettle = 10;
 
-    /// The author's `# @Speed`s and `# @Pause`s play, until the viewer takes over.
     public bool AuthorTiming { get; private set; } = true;
-    /// The viewer's speed, in SpeedNames.
     public int SpeedIndex { get; private set; }
     public bool Playing { get; private set; } = true;
     public int? SeekingTo { get; private set; }
-    /// The `# @Pause` holding playback now.
     public Pause? Pausing { get; private set; }
     public float PauseProgress => Math.Min(1f, (float)pauseElapsed / pauseTotal);
-    /// Waiting on the level's first frame until the game has caught up with loading it.
     public bool Settling { get; private set; }
 
-    /// Slower than 1x: CelesteTAS stays paused and is stepped.
     bool Pacing => !AuthorTiming && Playing && SpeedIndex > 0 && SeekingTo == null;
 
-    bool started, settles, pausedToSettle, playAfterSeek;
+    bool started, willSettle, pausedToSettle, playAfterSeek;
     int paceCount, drawn, pauseElapsed, pauseTotal = 1;
     int? pauseDone;
 
-    public Viewing(bool settle) => settles = settle;
+    public Viewing(bool settle) => willSettle = settle;
 
-    /// Once a frame, before the controls. False when the run is over.
-    public bool Underway()
+    public bool BeforeControls()
     {
-        if (!started) TasBridge.Play(StratJournalManager.PlaybackPath);
+        if (!started) TasBridge.Play(StratWatch.PlaybackPath);
         started = true;
         if (SeekingTo is int target) Arrive(target);
         else if (Pausing == null && !Pacing && !Settling) Playing = TasBridge.Playing;
         return TasBridge.Running;
     }
 
-    /// Once a frame, after the controls.
-    public void Go()
+    public void AfterControls()
     {
         if (Settling) KeepSettling();
         else if (Pacing && Pausing == null) Pace();
     }
 
-    /// Once an update of the game: many a frame while fast-forwarding, none on some while playing slowly.
-    public void Updated()
+    // many times a frame while fast-forwarding, and not on every frame in slow motion
+    public void AfterUpdate()
     {
-        if (settles && Engine.Scene is Level) Settle();
+        if (willSettle && Engine.Scene is Level) Settle();
         HoldPauses();
-        if (OnLastFrame) TasBridge.Advance();
+        if (WouldShowPauseMessage) TasBridge.Advance();
     }
 
     public void Drawn() => drawn++;
 
-    // stepped onto, CelesteTAS doesn't show its message about pausing there
-    static bool OnLastFrame => TasBridge.Playing && !TasBridge.FastForwarding && TasBridge.Played == TasBridge.TotalFrames - 1;
-
-    // ---- what the viewer asks for ----------------------------------------------------
+    static bool WouldShowPauseMessage => TasBridge.Playing && !TasBridge.FastForwarding && TasBridge.Played == TasBridge.TotalFrames - 1;
 
     public void PlayOrPause()
     {
@@ -80,7 +69,6 @@ public sealed class Viewing
         else if (TasBridge.Played < TasBridge.TotalFrames) TasBridge.Advance();
     }
 
-    /// The next faster (-1) or slower (1) speed; false when there's none.
     public bool ChangeSpeed(int by)
     {
         int index = Math.Clamp(SpeedIndex + by, 0, SpeedNames.Length - 1);
@@ -99,25 +87,20 @@ public sealed class Viewing
         if (!Seek(TasBridge.Played, Playing, author)) AuthorTiming = author;
     }
 
-    /// Holds it while the viewer drags along the bar.
     public void Scrub()
     {
         if (Playing) Pause();
         AuthorTiming = false;
     }
 
-    /// Pauses on a frame.
     public void SeekTo(int frame) => Seek(frame, play: false);
 
-    /// The frame on screen again, from a variation's scan. False when it can't.
     public bool Refresh(TasScan scan) => Seek(scan, TasBridge.Played, Playing && TasBridge.Played < scan.TotalFrames, AuthorTiming);
-
-    // ---- playing and seeking ---------------------------------------------------------
 
     void Play()
     {
         bool atTheEnd = TasBridge.Played >= TasBridge.TotalFrames;
-        if (atTheEnd && StratJournalManager.CanSeek) Seek(StratJournalManager.StartFrame, play: true, AuthorTiming);
+        if (atTheEnd && StratWatch.CanSeek) Seek(StratWatch.StartFrame, play: true, AuthorTiming);
         else PlayOn();
     }
 
@@ -136,14 +119,14 @@ public sealed class Viewing
         AuthorTiming = false;
     }
 
-    bool Seek(int frame, bool play, bool author = false) => Seek(StratJournalManager.PlayingScan, frame, play, author);
+    bool Seek(int frame, bool play, bool author = false) => Seek(StratWatch.PlayingScan, frame, play, author);
 
     bool Seek(TasScan scan, int frame, bool play, bool author)
     {
         if (scan == null) return false;
         const int firstCelesteTasCanStopAt = 1;
         frame = Math.Clamp(frame, firstCelesteTasCanStopAt, scan.TotalFrames);
-        if (!StratJournalManager.PlayTo(scan, frame, author)) return false;
+        if (!StratWatch.PlayTo(scan, frame, author)) return false;
         (SeekingTo, playAfterSeek, Playing, AuthorTiming) = (frame, play, false, author);
         return true;
     }
@@ -171,7 +154,7 @@ public sealed class Viewing
 
     void Settle()
     {
-        (settles, Settling, Playing, drawn) = (false, true, true, 0);
+        (willSettle, Settling, Playing, drawn) = (false, true, true, 0);
         TasBridge.Pause();
     }
 
@@ -184,11 +167,9 @@ public sealed class Viewing
         if (!takenOver) PlayOn();
     }
 
-    // ---- timed pauses ----------------------------------------------------------------
-
     void HoldPauses()
     {
-        var timeline = StratJournalManager.Timeline;
+        var timeline = TasAnnotations.Timeline;
         bool showing = AuthorTiming && StratJournalModule.Settings.Annotations && timeline.HasAnnotationLines
             && TasBridge.Running && !TasBridge.FastForwarding;
         int next = TasBridge.Played;

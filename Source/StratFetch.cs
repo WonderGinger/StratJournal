@@ -8,8 +8,6 @@ using System.Threading.Tasks;
 
 namespace Celeste.Mod.StratJournal;
 
-/// Fetch Strats: the strats repository's latest release (Settings.Source) over HTTPS, away from the
-/// game's thread, then checked and swapped in as the published folder on it (JournalFetch).
 public static class StratFetch
 {
     static readonly HttpClient http = Client();
@@ -25,22 +23,17 @@ public static class StratFetch
 
     public static bool Busy { get; private set; }
 
-    /// "Last fetched" and the day a fetch last put strats in place, or "Never fetched" before the first.
     public static string LastFetch() => Settings.LastFetch is DateTime last
         ? $"{Dialog.Clean(DialogIds.LastFetchId)} {last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}"
         : Dialog.Clean(DialogIds.NeverFetchedId);
 
-    /// What the last fetch said, for Mod Options opened after it.
     public static string Said { get; private set; }
 
-    /// At launch, with no published strats yet: a first fetch, so a new player has strats without
-    /// looking for the button.
     public static void StartIfEmpty()
     {
-        if (JournalFetch.Empty(StratJournalManager.FetchedPath)) Start(_ => { });
+        if (JournalFetch.Empty(StratList.FetchedPath)) Start(_ => { });
     }
 
-    /// Fetches in the background; `done` gets what to show, on the game's thread.
     public static void Start(Action<string> done)
     {
         if (Busy) return;
@@ -52,20 +45,18 @@ public static class StratFetch
             return;
         }
         Busy = true;
-        string published = StratJournalManager.FetchedPath, release = JournalFetch.ReleasePath(published);
+        string published = StratList.FetchedPath, release = JournalFetch.ReleasePath(published);
         Task.Run(async () =>
         {
             string problem;
             bool missing = false;
-            // anything that goes wrong away from the game's thread ends the fetch, said in the log
             try { (problem, missing) = await Download(url, release); }
+            // nothing else would report it from this thread
             catch (Exception e) { problem = $"{e.GetType().Name}: {e.Message}"; }
             await MainThreadHelper.Schedule(() => done(Said = Finish(url, problem, missing, release, published)));
         });
     }
 
-    // the release unpacked beside the published folder: the problem (and whether there's no
-    // release at all), or null
     static async Task<(string Problem, bool Missing)> Download(string url, string release)
     {
         using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
@@ -74,7 +65,6 @@ public static class StratFetch
         if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps) return ("redirected away from HTTPS", false);
         if (response.Content.Headers.ContentLength > JournalFetch.MaxBytes) return ("the release is too big", false);
         string zip = release + ".zip";
-        // the saves folder has none of the journal's files yet on a first start
         Directory.CreateDirectory(Path.GetDirectoryName(zip)!);
         try
         {
@@ -86,7 +76,6 @@ public static class StratFetch
         finally { File.Delete(zip); }
     }
 
-    // on the game's thread: the manifest, then the swap and a reload; what to show
     static string Finish(string url, string problem, bool missing, string release, string published)
     {
         Busy = false;
@@ -99,14 +88,14 @@ public static class StratFetch
             {
                 if (problem != null) Logger.Warn(StratJournalManager.Tag, $"Fetching {url}: {problem}");
                 else Logger.Warn(StratJournalManager.Tag, $"Fetching {url}: the strats need Strat Journal {needs} or later");
-                if (Directory.Exists(release)) Directory.Delete(release, recursive: true);
+                JournalFetch.Delete(release);
                 return Dialog.Clean(needs != null ? DialogIds.FetchNeedsUpdateId : missing ? DialogIds.FetchNoneId : DialogIds.FetchFailedId);
             }
             var changes = JournalFetch.Compare(published, release);
             JournalFetch.Swap(release, published);
             Settings.LastFetch = DateTime.Now;
             StratJournalModule.Instance.SaveSettings();
-            StratJournalManager.Reload();
+            StratList.Reload();
             return changes.Any
                 ? StratText.Words(DialogIds.FetchedId, changes.Added, changes.Updated, changes.Removed)
                 : Dialog.Clean(DialogIds.FetchUpToDateId);

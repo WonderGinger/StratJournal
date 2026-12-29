@@ -63,7 +63,7 @@ public class RepoRulesTests
                 "Pressed" or "Check" or "Repeating" or "Released" => m.Expression is MemberAccessExpressionSyntax of
                     && (of.Expression.ToString() == "Input" || bindings.Contains(of.Name.Identifier.Text)),
                 _ => false,
-            }, "RealInput.cs", "StratBook.cs"),
+            }, "RealInput.cs", "StratBook.Input.cs"),
             "While a TAS plays, the game's input is the TAS's and mods' bindings are empty. Use RealInput (only StratBook, on the main menu, uses the game's):");
     }
 
@@ -142,6 +142,17 @@ public class RepoRulesTests
         Frames();
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
+
+    [Fact]
+    public void CommentsAreOneLine() => None(
+        from file in Mod
+        let comments = file.Tree.DescendantTrivia(descendIntoTrivia: false)
+            .Where(t => t.IsKind(SyntaxKind.SingleLineCommentTrivia) || t.IsKind(SyntaxKind.MultiLineCommentTrivia) || t.IsKind(SyntaxKind.SingleLineDocumentationCommentTrivia))
+            .Select(t => (Line: t.GetLocation().GetLineSpan().StartLinePosition.Line, Trivia: t)).ToList()
+        from comment in comments
+        where !comment.Trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) || comments.Any(c => c.Line == comment.Line - 1)
+        select $"{file.Name}:{comment.Line + 1}: {comment.Trivia.ToString().Split('\n')[0].Trim()}",
+        "A comment is one line, for a trap in the game or another mod that no test catches. Say the rest with a name, a test, docs/strat-journal.md or docs/adr:");
 
     // settings and text
 

@@ -4,11 +4,8 @@ using System.Linq;
 
 namespace Celeste.Mod.StratJournal;
 
-/// The strats as the book lists them: chapter sides in the game's order, then their checkpoints in
-/// order, then their rooms by name, each room with its strats.
 public static class JournalRooms
 {
-    /// chapterOrder and checkpointOrder place a strat (int.MaxValue when unknown).
     public static List<ChapterRooms> Group(IEnumerable<JournalEntry> entries, Func<JournalEntry, int> chapterOrder, Func<JournalEntry, int> checkpointOrder)
     {
         return entries
@@ -32,11 +29,8 @@ public static class JournalRooms
             .ToList();
     }
 
-    /// Its own room, else the first it goes through.
     public static string Room(JournalEntry e) => e.StratRoom ?? e.Rooms.FirstOrDefault() ?? "";
 
-    /// What to call a strat in a list: its name, else its categories and tags, else its authors,
-    /// else its room.
     public static string Label(JournalEntry e) => Label(e, Room(e));
 
     static string Label(JournalEntry e, string otherwise)
@@ -46,7 +40,6 @@ public static class JournalRooms
         return kinds.Count > 0 ? string.Join(", ", kinds) : e.Credits.Count > 0 ? string.Join(", ", e.Credits) : otherwise;
     }
 
-    /// What to call each of a room's strats: Label, else `unnamed` with its number. Repeats get a number.
     public static List<string> Labels(IReadOnlyList<JournalEntry> strats, Func<int, string> unnamed)
     {
         var labels = new List<string>();

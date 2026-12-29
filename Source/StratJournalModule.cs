@@ -28,7 +28,7 @@ public class StratJournalModule : EverestModule
 
     public override void Initialize() => StratJournalManager.Initialize();
 
-    // before Everest makes the bindings' buttons: the playback controls start as copies of the game's
+    // before Everest makes the bindings' buttons
     public override void OnInputInitialize()
     {
         if (_Settings != null) Settings.CopyMissingPlaybackBindings();
@@ -43,16 +43,14 @@ public class StratJournalModule : EverestModule
 
     public override void CreateModMenuSection(TextMenu menu, bool inGame, FMOD.Studio.EventInstance snapshot)
     {
-        // the settings are SettingIgnore and the key binding needs its own screens: the journal's entries
         CreateModMenuSectionHeader(menu, inGame, snapshot);
         StratJournalMenus.AddOptions(menu);
     }
 
-    /// A message at the bottom left (SpeedrunTool's popup), and in log.txt.
     public static void PopupMessage(string message)
     {
         Logger.Info(StratJournalManager.Tag, message);
-        // the popup reads the game's font, which throws until the language is loaded
+        // it throws until the language is loaded
         if (Dialog.Language != null) PopupMessageUtils.Show(message, null);
     }
 }

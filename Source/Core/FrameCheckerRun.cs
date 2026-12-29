@@ -7,19 +7,12 @@ using System.Text.RegularExpressions;
 
 namespace Celeste.Mod.StratJournal;
 
-/// A `# range: a..b` line in a TAS: its values, the keys (or command) of the line it applies to,
-/// and its line number.
 public readonly record struct TasRange(int Start, int End, string Keys, int Line);
 
-/// One row of a Frame Checker export: a trial's state when one block ended. Block n ends after the
-/// n-th ranged line; the last block is the end of the experiment.
 public readonly record struct TrialBlock(int Trial, int Variable, int Start, int End, int Value, string Input, float X, float Y);
 
-/// A trial: where it ended each range's line, one block per range in order.
 public readonly record struct RangeTrial(int Id, TrialBlock[] Ends);
 
-/// A Frame Checker export (experiment.csv): its chapter, how many ranged lines it varied, and every
-/// trial's blocks.
 public sealed class FrameCheckerRun
 {
     static readonly Regex RangeValues = new(@"^(-?\d+)\s*\.\.\s*(-?\d+)$");
@@ -27,16 +20,11 @@ public sealed class FrameCheckerRun
     public string AreaSid { get; private set; } = "";
     public int AreaMode { get; private set; }
     public int Columns { get; private set; }
-    /// The trials, by id.
     public List<RangeTrial> Trials { get; private set; } = new();
 
-    /// The ranges the run varied, in order, as its rows give them.
     public List<(int Start, int End, string Input)> Ranges() =>
         Trials.Count == 0 ? new() : Trials[0].Ends.Select(b => (b.Start, b.End, b.Input)).ToList();
 
-    /// The trial to play with `value` on range `range`: the first one that keeps the most of the
-    /// other ranges' values in `current` (all of them, when that pair worked); null when no trial
-    /// has that value.
     public int? Pick(IReadOnlyList<int> current, int range, int value)
     {
         int? best = null;
@@ -52,8 +40,6 @@ public sealed class FrameCheckerRun
         return best;
     }
 
-    /// Where each value of range `range` ends its line, from the trials with `current`'s values on
-    /// the ranges before it (later ranges can't move it), by value.
     public List<(int Value, float X, float Y)> Ends(IReadOnlyList<int> current, int range)
     {
         var byValue = new SortedDictionary<int, TrialBlock>();
@@ -66,7 +52,6 @@ public sealed class FrameCheckerRun
         return byValue.Values.Select(b => (b.Value, b.X, b.Y)).ToList();
     }
 
-    /// Reads an export; null with an error when it isn't one.
     public static FrameCheckerRun Parse(string csv, out string error)
     {
         error = null;
@@ -107,8 +92,6 @@ public sealed class FrameCheckerRun
         return run;
     }
 
-    /// The `# range:` lines of a TAS, in order (`##` lines are switched off). Frame Checker takes a
-    /// range's ends in either order.
     public static List<TasRange> RangesIn(IReadOnlyList<string> lines)
     {
         var ranges = new List<TasRange>();
@@ -125,8 +108,6 @@ public sealed class FrameCheckerRun
         return ranges;
     }
 
-    /// Why this run doesn't belong to a TAS with these ranges, or null when it does: the same
-    /// number of ranges, each with the same values and keys.
     public string Mismatch(IReadOnlyList<TasRange> ranges)
     {
         var mine = Ranges();
@@ -141,7 +122,6 @@ public sealed class FrameCheckerRun
         return null;
     }
 
-    // an input line's keys without spaces ("R,D"), or a command line as it is
     static string Keys(string line)
     {
         int comma = line.IndexOf(',');

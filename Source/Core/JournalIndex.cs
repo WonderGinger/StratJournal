@@ -7,88 +7,55 @@ using System.Text.Json.Serialization;
 
 namespace Celeste.Mod.StratJournal;
 
-/// One strat in the journal, from its .tas file's header lines, sections, room labels and console
-/// load, plus what the game worked out about it (chapter, rooms, suggestions). It's also one row of
-/// the index file other tools read.
 public sealed class JournalEntry
 {
     public string Path { get; init; } = "";
-    /// The folder it's in, as shown in the menu: relative to its journal folder with '/'
-    /// separators, after the folder's own name for extra folders; "" at the main folder's top.
     public string Folder { get; init; } = "";
-    /// The file's size, time and SHA-256, to know when it has to be read again.
     public long Size { get; set; }
     public DateTime Modified { get; set; }
     public string Hash { get; set; } = "";
-    /// From an author's working copy, read in Author Mode (JournalSources).
     [JsonIgnore] public bool Local { get; set; }
 
-    /// `# @Strat, name`, or "". Most strats have no name of their own: they're entries for a room
-    /// (JournalRooms.Label says what to call one).
     public string Name { get; set; } = "";
-    /// Whether `# @Strat` gives it a name.
     public bool Named { get; set; }
-    /// Whether it has a `# @Strat` line, which lists it in the journal (when it can be watched);
-    /// files without one are drafts (Frame Checker experiments, work in progress) and aren't shown.
     public bool Listed { get; set; }
     public List<string> Tags { get; set; } = new();
     public string Note { get; set; } = "";
     public string Category { get; set; } = "";
-    /// `# @Checkpoint, name`: one of its chapter side's checkpoints, as the game names them.
     public string Checkpoint { get; set; } = "";
-    /// `# @Credit, a, b`: its authors.
     public List<string> Credits { get; set; } = new();
-    /// `# @Date`: a day, month or year (2026-12-14, 2026-12, 2026), or "". They compare as text.
     public string Date { get; set; } = "";
-    /// The room it's about: `# @Room`, else its one room label; null when neither says.
     public string StratRoom { get; set; }
-    /// The first console load's chapter (an ID or SID) and side (0 A, 1 B, 2 C).
     public string Area { get; set; }
     public int Side { get; set; }
-    /// Its room, or its position for a position start.
     public string Room { get; set; }
     public float? StartX { get; set; }
     public float? StartY { get; set; }
-    /// The console load's room, then the rooms its room labels name, without repeats. The game
-    /// adds a position start's room first.
     public List<string> Rooms { get; set; } = new();
-    /// Its `# @Section` lines.
     public List<Section> Sections { get; set; } = new();
-    /// Mistakes in its annotations, "line N: …".
     public List<string> Errors { get; set; } = new();
-    /// Set when the file couldn't be read.
     public string ReadError { get; set; }
 
-    /// The stamp of the results it was read with (StratResults), to notice new ones.
     public long ResultsStamp { get; set; }
 
-    // worked out in the game: the chapter as installed
     public string AreaSid { get; set; }
     public string Chapter { get; set; }
-    /// Which version of that working-out the entry has; older ones are worked out again.
     public int Resolved { get; set; }
 
     [JsonIgnore] public bool LoadsLevel => Area != null;
-    /// Whether it can be watched here: it loads a chapter that's installed.
     [JsonIgnore] public bool Watchable => LoadsLevel && Chapter != null;
-    /// Whether a `# @Check` on a `# range:` line needs the Frame Checker results; set while reading the file.
     [JsonIgnore] public bool WantsResults { get; set; }
-    /// The chapter and side, e.g. "The Summit A", or null when the chapter isn't installed.
     public static char SideLetter(int side) => "ABC"[Math.Clamp(side, 0, 2)];
     [JsonIgnore] public string ChapterSide => Chapter == null ? null : $"{Chapter} {SideLetter(Side)}";
 }
 
-/// Every strat in a journal folder: .tas files in it and its sub-folders, except in folders whose
-/// names start with '.' or '_' (a place for files other strats Read).
 public static class JournalIndex
 {
     public const long MaxFileSize = 4 << 20;
 
-    /// The strats in a folder. A prefix (an extra folder's name) goes before their folders.
     public static List<JournalEntry> Load(string root, string prefix = "") =>
         Files(root, prefix).Select(f => Read(f.Path, f.Folder)).ToList();
 
-    /// The .tas files of a folder with the folders they're shown under, sorted.
     public static List<(string Path, string Folder)> Files(string root, string prefix = "")
     {
         if (!Directory.Exists(root)) return new();
@@ -101,7 +68,6 @@ public static class JournalIndex
             .ToList();
     }
 
-    /// The file's folder relative to the root, or null if it's in a skipped folder.
     static string Folder(string root, string path)
     {
         string relative = System.IO.Path.GetRelativePath(root, System.IO.Path.GetDirectoryName(path) ?? root).Replace('\\', '/');
@@ -138,7 +104,6 @@ public static class JournalIndex
 
     public static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
-    // UTF-8, without a byte order mark
     static string Text(byte[] bytes)
     {
         using var reader = new StreamReader(new MemoryStream(bytes), detectEncodingFromByteOrderMarks: true);
@@ -156,12 +121,27 @@ public static class JournalIndex
         };
         if (scan.LoadRoom != null) entry.Rooms.Add(scan.LoadRoom);
         entry.Rooms.AddRange(scan.Rooms.Where(r => r != scan.LoadRoom));
+        int stratLine = ReadFields(scan, entry);
+        entry.StratRoom ??= scan.Rooms.Count == 1 ? scan.Rooms[0] : null;
+        if (entry.Listed && entry.StratRoom == null)
+            entry.Errors.Add($"line {stratLine}: say which room it's about with # @Room, name: it has {(scan.Rooms.Count == 0 ? "no room labels" : $"{scan.Rooms.Count} room labels")}");
+        if (entry.Listed && entry.Checkpoint.Length == 0)
+            entry.Errors.Add($"line {stratLine}: say which checkpoint it's in with # @Checkpoint, name");
 
-        string room = null;
+        // with Read or Repeat the frames counted here are too few, so nothing may be past the end
+        var timeline = AnnotationTimeline.Build(scan.HasIncludes
+            ? scan.Parse with { Frames = int.MaxValue, LineLength = f => Math.Max(1, scan.LineLength(f)) } : scan.Parse);
+        entry.WantsResults = timeline.RangeWithoutResults;
+        entry.Sections.AddRange(timeline.Sections);
+        entry.Errors.AddRange(timeline.Errors.Select(e => $"line {e.Line}: {e.Message}"));
+        return entry;
+    }
+
+    static int ReadFields(TasScan scan, JournalEntry entry)
+    {
         int stratLine = 0;
         foreach (var c in scan.Comments)
         {
-            // the wrong ones are among the timeline's mistakes
             if (AnnotationKinds.Read(c.Text) is not StratReading { Value: var value } line) continue;
             switch (line.Field)
             {
@@ -169,42 +149,15 @@ public static class JournalIndex
                     (entry.Listed, stratLine) = (true, c.Line);
                     if (value.Length > 0) (entry.Name, entry.Named) = (value, true);
                     break;
-                case StratField.Tags:
-                    entry.Tags.AddRange(line.Values);
-                    break;
-                case StratField.Note:
-                    entry.Note = entry.Note.Length == 0 ? value : entry.Note + "\n" + value;
-                    break;
-                case StratField.Category:
-                    entry.Category = value;
-                    break;
-                case StratField.Checkpoint:
-                    entry.Checkpoint = value;
-                    break;
-                case StratField.Credit:
-                    entry.Credits.AddRange(line.Values);
-                    break;
-                case StratField.Date:
-                    entry.Date = value;
-                    break;
-                case StratField.Room:
-                    room = TasScan.RoomName(value);
-                    break;
+                case StratField.Note: entry.Note += (entry.Note.Length > 0 ? "\n" : "") + value; break;
+                case StratField.Tags: entry.Tags.AddRange(line.Values); break;
+                case StratField.Credit: entry.Credits.AddRange(line.Values); break;
+                case StratField.Category: entry.Category = value; break;
+                case StratField.Checkpoint: entry.Checkpoint = value; break;
+                case StratField.Date: entry.Date = value; break;
+                case StratField.Room: entry.StratRoom = TasScan.RoomName(value); break;
             }
         }
-        // a listed strat is about one room: the line naming it, else its one room label
-        entry.StratRoom = room ?? (scan.Rooms.Count == 1 ? scan.Rooms[0] : null);
-        if (entry.Listed && entry.StratRoom == null)
-            entry.Errors.Add($"line {stratLine}: say which room it's about with # @Room, name: it has {(scan.Rooms.Count == 0 ? "no room labels" : $"{scan.Rooms.Count} room labels")}");
-        if (entry.Listed && entry.Checkpoint.Length == 0)
-            entry.Errors.Add($"line {stratLine}: say which checkpoint it's in with # @Checkpoint, name");
-
-        // with Read or Repeat the frames here are incomplete: check only what doesn't depend on them
-        var timeline = AnnotationTimeline.Build(scan.HasIncludes
-            ? scan.Parse with { Frames = int.MaxValue, LineLength = f => Math.Max(1, scan.LineLength(f)) } : scan.Parse);
-        entry.WantsResults = timeline.RangeWithoutResults;
-        entry.Sections.AddRange(timeline.Sections);
-        entry.Errors.AddRange(timeline.Errors.Select(e => $"line {e.Line}: {e.Message}"));
-        return entry;
+        return stratLine;
     }
 }

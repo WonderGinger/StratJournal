@@ -5,21 +5,16 @@ using System.Text.RegularExpressions;
 
 namespace Celeste.Mod.StratJournal;
 
-/// Frame Checker's directives (`# range: a..b`, `# until:`, `# fail:`, `# timeout:`) and the input
-/// lines they're for. A `# @Check` marks the ones to show.
 public static class FrameCheckerLines
 {
     static readonly Regex Directive = new(@"^(range|until|fail|timeout)\s*:\s*(.*)$", RegexOptions.IgnoreCase);
 
-    /// The directive in a comment's text (after the '#'), or null.
     public static (string Name, string Value)? Parse(string comment)
     {
         var match = Directive.Match(comment ?? "");
         return match.Success ? (match.Groups[1].Value.ToLowerInvariant(), match.Groups[2].Value.Trim()) : null;
     }
 
-    /// The line the directive above line `line` (1-based) applies to: the next line that isn't
-    /// blank, a comment or a breakpoint. Null past the end.
     public static (int Line, string Text)? Target(IReadOnlyList<string> lines, int line)
     {
         for (int i = line; i < lines.Count; i++)
@@ -31,6 +26,5 @@ public static class FrameCheckerLines
         return null;
     }
 
-    /// An input line's frames, or 0 for a command line.
     public static int Frames(string target) => InputLine.Parse(target)?.Frames ?? 0;
 }

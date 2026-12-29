@@ -7,22 +7,19 @@ using System.Text.RegularExpressions;
 
 namespace Celeste.Mod.StratJournal;
 
-/// The one file Watch plays, so Studio can keep it open: the strat's lines, with breakpoints for its speeds, a savestate and a seek.
 public sealed class PlaybackFile
 {
-    /// CelesteTAS counts speeds from this up as fast-forwarding, which hides annotations.
+    // CelesteTAS fast-forwards from here up, which hides annotations
     public const float FastSpeed = 5f;
     static readonly Regex BreakpointMarks = new(@"^\*\*\*!?[Ss]?");
     static readonly Regex TimeCommand = new(@"^(Midway)?(File|Chapter|Real)Time\b", RegexOptions.IgnoreCase);
 
     public string Strat { get; }
-    /// The strat's lines as they play: as written, or a variation's.
     public TasScan Scan { get; }
     public IReadOnlyList<string> Lines => lines;
 
     readonly string path;
     readonly List<string> lines = new();
-    // the strat's line (from 1) for each of ours, or 0 for one added here
     readonly List<int> stratLines = new();
 
     readonly bool authorSpeeds;
@@ -33,7 +30,6 @@ public sealed class PlaybackFile
 
     public static PlaybackFile FromStart(string strat, TasScan scan, string path) => new(strat, scan, path, null, authorSpeeds: true);
 
-    /// Fast-forwards to `frame` and pauses there.
     public static PlaybackFile ToFrame(string strat, TasScan scan, string path, int frame, bool authorSpeeds) => new(strat, scan, path, frame, authorSpeeds);
 
     PlaybackFile(string strat, TasScan scan, string path, int? seekTo, bool authorSpeeds)
@@ -57,10 +53,8 @@ public sealed class PlaybackFile
         stratLines.Add(stratLine);
     }
 
-    // without the '!' only the last breakpoint stops, and the author's come after it
     string Stop => authorSpeeds ? "***!" : "***";
 
-    // commented out, CelesteTAS keeps the savestate without loading it
     void AddSavestate(bool loads)
     {
         Add((loads ? "" : "#") + "***S" + (authorSpeeds ? Format(speedAbove) : ""));
@@ -73,7 +67,6 @@ public sealed class PlaybackFile
         bool keepsSpeeds = authorSpeeds && number > target.Line;
         if (Speed(line) is float next)
         {
-            // two breakpoints on one frame would be one
             bool adds = keepsSpeeds && !authorsBreakpointHere;
             Add(adds ? Breakpoint(speed) : "", number);
             anyBreakpoint |= adds;
@@ -86,7 +79,6 @@ public sealed class PlaybackFile
             authorsBreakpointHere |= keepsSpeeds;
         }
         else if (number == target.Line && target.Offset > 0) AddCut(number, line);
-        // CelesteTAS would write the time into this file, and end the run instead of pausing
         else if (TimeCommand.IsMatch(text)) Add("", number);
         else Add(WithFullPath(line), number);
 
@@ -103,10 +95,8 @@ public sealed class PlaybackFile
         cutLine = (Scan.InputLines.First(l => l.Line == number).Frame, input.Frames);
     }
 
-    /// The strat line (from 1) of a line of this file (from 1), or 0 for a line added here.
     public int StratLine(int line) => line >= 1 && line <= stratLines.Count ? stratLines[line - 1] : 0;
 
-    /// CelesteTAS's parse of this file, as if it had read the strat.
     public TasParse AsStrat(TasParse parse)
     {
         var comments = parse.Comments
@@ -119,7 +109,6 @@ public sealed class PlaybackFile
 
     static AnnotationReading Read(string line) => line.TrimStart().StartsWith('#') ? AnnotationKinds.Read(line) : null;
 
-    /// The speed a `# @Speed, n` line sets, or null for any other line.
     public static float? Speed(string line) => (Read(line) as SpeedReading)?.Speed;
 
     public static bool HasTiming(IReadOnlyList<string> lines) => lines.Any(l => Read(l) is SpeedReading or PauseReading);
@@ -127,7 +116,6 @@ public sealed class PlaybackFile
     static string Format(float speed) => speed.ToString(CultureInfo.InvariantCulture);
     static string Breakpoint(float speed) => "***" + Format(speed);
 
-    // a Read command's file is relative to the strat
     string WithFullPath(string line)
     {
         string text = line.TrimStart();
@@ -135,19 +123,15 @@ public sealed class PlaybackFile
         var args = TasArgs.Split(text.Substring(4), out string separator);
         if (args == null || args.Count == 0 || Path.IsPathRooted(TasArgs.Unquote(args[0]))) return line;
         string full = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(Strat))!, TasArgs.Unquote(args[0])));
-        // CelesteTAS reads '\' as an escape
         args[0] = "\"" + full.Replace('\\', '/') + "\"";
         return "Read" + separator + string.Join(separator, args);
     }
 }
 
-/// Frames count those played: a seek to frame n pauses with n frames played.
 public static class Seeking
 {
-    /// Whether the frames counted here are CelesteTAS's: not with Read, Repeat or Play.
     public static bool CanSeek(TasScan scan) => !scan.HasIncludes && scan.TotalFrames > 0;
 
-    /// The line holding the frame to play after `played` frames, and how far into it; past the last, the line after the file.
     public static (int Line, int Offset) Locate(TasScan scan, int played)
     {
         foreach (var (frame, line, frames) in scan.InputLines)
@@ -155,7 +139,6 @@ public static class Seeking
         return (scan.Lines.Length + 1, 0);
     }
 
-    /// Where the first annotation shows, so the setup is over: its input line and frame, or (0, 0) when there's none.
     public static (int Line, int Frame) SavePoint(TasScan scan)
     {
         if (!CanSeek(scan)) return (0, 0);

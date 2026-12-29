@@ -14,10 +14,9 @@ namespace Celeste.Mod.StratJournal;
 
 public static class TasBridge
 {
-    /// False when a CelesteTAS update changed something used here: then nothing plays, instead of failing mid-frame.
+    // off when a CelesteTAS update changed something used here, instead of failing mid-frame
     public static bool Works { get; private set; }
 
-    /// `eachFrame` runs after CelesteTAS has read its keys and before the game updates; `parsed` after each parse of its file.
     public static void Load(Action eachFrame, Action parsed)
     {
         Works = Compiles(typeof(CelesteTas));
@@ -40,20 +39,16 @@ public static class TasBridge
         return true;
     }
 
-    /// Whether `eachFrame` runs: not with CelesteTAS switched off in its settings.
+    // CelesteTAS doesn't, when it's switched off in its settings
     public static bool RunsEachFrame => Works && CelesteTas.Enabled;
     public static bool Running => Works && CelesteTas.Running;
     public static bool Paused => Works && CelesteTas.Paused;
-    /// Not paused, nor stepping a frame.
     public static bool Playing => Works && CelesteTas.Playing;
     public static bool FastForwarding => Works && CelesteTas.FastForwarding;
     public static float PlaybackSpeed => Works ? CelesteTas.PlaybackSpeed : 1f;
-    /// Frames played so far, which is also the index of the next one.
     public static int Played => Works ? CelesteTas.Played : 0;
-    /// The frame on screen.
     public static int Frame => Played - 1;
     public static int TotalFrames => Works ? CelesteTas.TotalFrames : 0;
-    /// The file CelesteTAS plays, or last played.
     public static string FilePath { get => Works ? CelesteTas.FilePath : ""; set { if (Works) CelesteTas.FilePath = value; } }
 
     public static void Play(string path) { if (Works) CelesteTas.Play(path); }
@@ -62,7 +57,7 @@ public static class TasBridge
     public static void Resume() { if (Works) CelesteTas.Resume(); }
     public static void Advance() { if (Works) CelesteTas.Advance(); }
 
-    /// Good until the next parse.
+    // good until the next parse
     public static TasParse Parse() => Works ? CelesteTas.Parse() : new TasParse(Array.Empty<TasComment>(), 0, _ => 0, _ => null);
 
     static class CelesteTas

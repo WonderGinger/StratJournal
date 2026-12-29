@@ -8,45 +8,30 @@ namespace Celeste.Mod.StratJournal;
 [SettingName(DialogIds.JournalId)]
 public class StratJournalSettings : EverestModuleSettings
 {
-    /// An author's working copies (a clone of the strats repository, Frame Checker's
-    /// Experiments), read but never written, while AuthorMode is on.
     [SettingIgnore]
     public List<string> Folders { get; set; } = new();
 
-    /// The GitHub repository (owner/name) whose latest release Fetch Strats downloads; edited in
-    /// the settings file, to try a fork's release.
+    // set only in the settings file, to try a fork's release
     [SettingIgnore]
     public string Source { get; set; } = "WonderGinger/StratJournal-Strats";
 
-    /// When a fetch last put a release in place; shown on the Fetch Strats button.
     [SettingIgnore]
     public DateTime? LastFetch { get; set; }
 
-    /// Whether the working copies are read, standing in for published strats at the same paths;
-    /// off shows what a player sees. Set in Mod Options, which shows it only with Folders.
     [SettingIgnore]
     public bool AuthorMode { get; set; } = true;
 
-    /// Whether annotations are drawn while a TAS plays; set in the journal's menu.
     [SettingIgnore]
     public bool Annotations { get; set; } = true;
 
-    // the bindings, in the journal's Keyboard and Controller Config: several keys on a hotkey are
-    // held together, any key bound to a playback control works by itself
-
-    /// Opens the quick menu in a level.
     [SettingSubHeader(DialogIds.HotkeysId)]
     [SettingName(DialogIds.QuickMenuKeyId)]
     [DefaultButtonBinding(buttons: [], keys: [Keys.N])]
     public ButtonBinding QuickMenu { get; set; }
 
-    // a copy of SpeedrunTool's Save State at first, held together like it (SpeedrunTool's own
-    // hotkeys are off while a TAS plays)
     [SettingName(DialogIds.PlayFromHereId)]
     public ButtonBinding PlaybackPlayFromHere { get; set; }
 
-    // the playback bar's controls, while the journal plays a strat; they start as copies of the
-    // game's own bindings (PlaybackBindings), as ClimbTrials' replay controls do
     [SettingSubHeader(DialogIds.PlaybackKeysId)]
     [SettingName(DialogIds.PlayPauseId)]
     public ButtonBinding PlaybackPlayPause { get; set; }
@@ -69,7 +54,6 @@ public class StratJournalSettings : EverestModuleSettings
     [SettingName(DialogIds.StopId)]
     public ButtonBinding PlaybackStop { get; set; }
 
-    // each playback control and the game binding it starts as a copy of
     IEnumerable<(Func<ButtonBinding> Get, Action<ButtonBinding> Set, Binding Game)> PlaybackBindings()
     {
         var game = Settings.Instance;
@@ -82,7 +66,6 @@ public class StratJournalSettings : EverestModuleSettings
         yield return (() => PlaybackStop, b => PlaybackStop = b, game.Cancel);
     }
 
-    /// Copies the game's bindings into the playback controls that have none yet (the first time).
     public void CopyMissingPlaybackBindings()
     {
         if (Settings.Instance == null) return;
@@ -102,7 +85,6 @@ public class StratJournalSettings : EverestModuleSettings
         }
     }
 
-    /// Copies the game's bindings again, as the config screens' reset does.
     public void RecopyPlaybackKeyboard()
     {
         foreach (var (get, _, game) in PlaybackBindings())

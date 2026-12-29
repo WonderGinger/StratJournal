@@ -4,24 +4,16 @@ using System.Linq;
 
 namespace Celeste.Mod.StratJournal;
 
-/// Which checkpoint's section each room of a chapter is in, from the map alone. In checkpoint order
-/// (the chapter's start first), a checkpoint gets every room reachable from its first room through
-/// openings in shared edges, without entering a later checkpoint's first room or a room already
-/// taken. Rooms reached only by teleport get none.
 public static class CheckpointMap
 {
     const int Tile = 8;
     // the game makes 184-high rooms 180, leaving gaps between rooms that join
     const int Gap = 8;
 
-    /// A room's bounds and its solid tiles, a row per line as the map stores them ('0' is air);
-    /// with no tiles, every edge is open.
     public readonly record struct Room(string Name, int X, int Y, int Width, int Height, string[] Solids = null)
     {
         public static string[] Rows(string solids) => solids?.Replace("\r", "").Split('\n');
 
-        /// Whether the player can cross from one room into the other: they share a stretch of edge
-        /// with air on both sides of it somewhere.
         public bool Opens(Room other)
         {
             if (Near(X + Width, other.X)) return Across(this, other);
@@ -51,7 +43,6 @@ public static class CheckpointMap
             Solids != null && row >= 0 && row < Solids.Length && column >= 0 && column < Solids[row].Length && Solids[row][column] != '0';
     }
 
-    /// Room name → checkpoint name. Checkpoints are (first room, name), in order.
     public static Dictionary<string, string> Build(IReadOnlyList<Room> rooms, IReadOnlyList<(string Room, string Name)> checkpoints)
     {
         var byName = new Dictionary<string, Room>();

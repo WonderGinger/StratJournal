@@ -3,8 +3,6 @@ using Monocle;
 
 namespace Celeste.Mod.StratJournal;
 
-/// The quick menu: its key opens the strats near the player over the paused level, nearest first,
-/// then Search. Pressed during a TAS, it stops the TAS first. Pressed again, it closes the menu.
 public static class QuickMenu
 {
     static TextMenu menu;
@@ -12,8 +10,6 @@ public static class QuickMenu
 
     static bool FrozenBySavestate => SpeedrunTool.SaveLoad.StateManager.Instance.State != SpeedrunTool.SaveLoad.State.None;
 
-    /// Once per game update, from the manager's Engine.Update hook. Everything bound to
-    /// it has to be held together, as with CelesteTAS's and SpeedrunTool's hotkeys.
     public static void Update()
     {
         bool pressed = RealInput.ComboPressed(StratJournalModule.Settings.QuickMenu);
@@ -21,7 +17,7 @@ public static class QuickMenu
         if (!pressed) return;
         if (menu is { Focused: true }) { Close(); return; }
         if (menu != null || FrozenBySavestate || Engine.Scene is not Level level) return;
-        if (StratJournalManager.Watching != null) StratJournalManager.StopWatching();
+        if (StratWatch.Watching != null) StratWatch.StopWatching();
         else TasBridge.Stop();
         if (level.CanPause) Open(level);
     }
@@ -35,7 +31,6 @@ public static class QuickMenu
         level.Add(menu);
         level.OnEndOfFrame += () => level.Entities.UpdateLists();
     }
-    /// Closes every journal menu and unpauses the level as the pause menu does.
     static void Close()
     {
         if (paused == null) return;

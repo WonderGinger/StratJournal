@@ -6,10 +6,6 @@ using Monocle;
 
 namespace Celeste.Mod.StratJournal;
 
-/// The strip along the bottom while the journal plays a strat: the strat's frames as a track, where
-/// its sections start, its texts show and its checked inputs play, where playback is, the state and speed, and the controls with the
-/// player's own button icons. It hides itself while playing untouched (PlaybackControls.BarShown).
-/// Drawn with rectangles and the game's font and icons only.
 public sealed class PlaybackBar : Entity
 {
     const float BarHeight = 120f, TrackLeft = 260f, TrackRight = 1660f, TrackHeight = 10f;
@@ -18,7 +14,6 @@ public sealed class PlaybackBar : Entity
         CheckColor = AnnotationLayers.FrameCheckerColor, SectionColor = AnnotationLayers.SectionColor, TextColor = Color.White * 0.8f, Head = Color.White, Faint = Color.White * 0.6f;
 
     float alpha;
-    // text rebuilt only when what it shows changes
     string language, playing, paused, seeking, frameLabel, speed, authorTiming, playPause, restart, stop, playFromHere;
     readonly CachedText<(int Played, int Total)> frameText = new(at => $"{at.Played} / {at.Total}");
     readonly CachedText<int> dragText = new(frame => frame.ToString()), backText = new(frames => $"-{frames}");
@@ -32,7 +27,7 @@ public sealed class PlaybackBar : Entity
 
     public override void Render()
     {
-        var viewing = StratJournalManager.Viewing;
+        var viewing = StratWatch.Viewing;
         viewing?.Drawn();
         bool watching = viewing != null && (TasBridge.Running || viewing.SeekingTo != null);
         alpha = Calc.Approach(alpha, watching && PlaybackControls.BarShown ? 1f : 0f, Engine.RawDeltaTime * 5f);
@@ -44,10 +39,8 @@ public sealed class PlaybackBar : Entity
         float width = TrackRight - TrackLeft;
         float X(int frame) => TrackLeft + width * Math.Clamp(frame, 0, total) / total;
 
-        // the track; on it the checked inputs' frames, above it when texts show (a gap between
-        // ones that touch), across it where sections start; what's played, and the playhead
         Draw.Rect(TrackLeft, TrackY, width, TrackHeight, TrackColor * alpha);
-        var annotations = StratJournalManager.Timeline.Annotations;
+        var annotations = TasAnnotations.Timeline.Annotations;
         for (int i = 0; i < annotations.Count; i++)
             switch (annotations[i])
             {
@@ -58,7 +51,7 @@ public sealed class PlaybackBar : Entity
                     Draw.Rect(X(a.Start), TrackY - 7f, Math.Max(2f, X(a.End) - X(a.Start) - 2f), 4f, TextColor * alpha);
                     break;
             }
-        var sections = StratJournalManager.Timeline.Sections;
+        var sections = TasAnnotations.Timeline.Sections;
         for (int i = 0; i < sections.Count; i++)
             Draw.Rect(X(sections[i].Frame) - 1f, TrackY - 12f, 2f, TrackHeight + 16f, SectionColor * alpha);
         Draw.Rect(TrackLeft, TrackY + TrackHeight / 2f - 1f, X(played) - TrackLeft, 2f, PlayedColor * alpha);
@@ -73,7 +66,6 @@ public sealed class PlaybackBar : Entity
         if (PlaybackControls.StepBackPending > 0)
             ActiveFont.Draw(backText.Of(PlaybackControls.StepBackPending), new Vector2(X(played), TrackY - 18f), new Vector2(0.5f, 1f), Vector2.One * TextScale, Faint * alpha);
 
-        // left: the state and speed; right: the frame
         string state = viewing.SeekingTo != null ? seeking : viewing.Playing ? playing : paused;
         ActiveFont.Draw(state, new Vector2(40f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Color.White * alpha);
         ActiveFont.Draw(SpeedText(viewing), new Vector2(40f + 130f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Faint * alpha);
@@ -83,11 +75,9 @@ public sealed class PlaybackBar : Entity
         Hints();
     }
 
-    // bottom left, for a strat with `# @Speed` or `# @Pause`: a box, filled while the author's
-    // timing plays, and its label; clicking it toggles
     void AuthorTiming(Viewing viewing)
     {
-        if (!StratJournalManager.HasAuthorTiming) { PlaybackControls.Toggle = default; return; }
+        if (!StratWatch.HasAuthorTiming) { PlaybackControls.Toggle = default; return; }
         const float x = 40f, box = 22f;
         float labelWidth = ActiveFont.Measure(authorTiming).X * HintScale;
         var area = new Rectangle((int)x - 6, (int)(HintY - box / 2f) - 6, (int)(box + 10f + labelWidth) + 12, (int)box + 12);
@@ -99,7 +89,6 @@ public sealed class PlaybackBar : Entity
         ActiveFont.Draw(authorTiming, new Vector2(x + box + 10f, HintY), new Vector2(0f, 0.5f), Vector2.One * HintScale, (hover ? Color.White : Faint) * alpha);
     }
 
-    // the speed playing: the viewer's, or the author's `# @Speed` in force (none while fast-forwarding)
     string SpeedText(Viewing viewing)
     {
         if (!viewing.AuthorTiming) return Viewing.SpeedNames[viewing.SpeedIndex];
@@ -109,7 +98,6 @@ public sealed class PlaybackBar : Entity
 
     static readonly float[] Speeds = { 1f, 0.5f, 0.25f, 0.125f };
 
-    // the controls along the bottom, each with the player's own icon for its binding
     void Hints()
     {
         FindIcons();
@@ -122,7 +110,6 @@ public sealed class PlaybackBar : Entity
         Hint(x, playFromHere, 7);
     }
 
-    // nothing for a control with no binding on the device in use
     float Hint(float x, string label, int first, int second = -1)
     {
         float start = x;
@@ -133,7 +120,6 @@ public sealed class PlaybackBar : Entity
         return x + 6f + ActiveFont.Measure(label).X * HintScale + 40f;
     }
 
-    // a binding's icons, with a + between a combo's
     float Icons(float x, List<MTexture> binding)
     {
         for (int i = 0; i < binding.Count; i++)
@@ -149,18 +135,15 @@ public sealed class PlaybackBar : Entity
         return x;
     }
 
-    // each binding's icons (its first key or button; all of them for a combo, held together),
-    // looked up again when the input device changes or now and then (the player may rebind), not
-    // every frame. They come from the bindings' own lists: while it plays, CelesteTAS empties
-    // mods' buttons and has the game show controller prompts.
     readonly List<MTexture>[] icons = { new(), new(), new(), new(), new(), new(), new(), new() };
-    const int IconsFor = 60;
+    const int FramesBetweenLookups = 60;
     bool iconsForPad;
-    int iconsAge = IconsFor;
+    int iconsAge = FramesBetweenLookups;
 
+    // from the bindings, as CelesteTAS empties mods' buttons while it plays
     void FindIcons()
     {
-        if (iconsForPad == RealInput.PadInUse && ++iconsAge < IconsFor) return;
+        if (iconsForPad == RealInput.PadInUse && ++iconsAge < FramesBetweenLookups) return;
         (iconsForPad, iconsAge) = (RealInput.PadInUse, 0);
         var s = StratJournalModule.Settings;
         var bindings = new[] { s.PlaybackPlayPause, s.PlaybackStepBack, s.PlaybackStepForward, s.PlaybackFaster, s.PlaybackSlower, s.PlaybackRestart, s.PlaybackStop, s.PlaybackPlayFromHere };

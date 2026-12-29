@@ -3,12 +3,10 @@ using System.Text.RegularExpressions;
 
 namespace Celeste.Mod.StratJournal;
 
-/// An input line of a TAS (`  13,R,Z`): the space before it, its frames and the rest.
 public readonly record struct InputLine(string Indent, int Frames, string Rest)
 {
     static readonly Regex Pattern = new(@"^(\s*)(\d+)(\s*(?:,.*)?)$");
 
-    /// The line read, or null when it isn't an input line.
     public static InputLine? Parse(string line)
     {
         var match = Pattern.Match(line);

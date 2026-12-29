@@ -112,13 +112,13 @@ static class Viewer
 /// What the journal says it's doing, by one name each here.
 static class Journal
 {
-    public static bool Watching => StratJournalManager.Watching != null;
-    public static bool Playing => StratJournalManager.Viewing is { Playing: true };
-    public static bool AuthorTiming => StratJournalManager.Viewing is { AuthorTiming: true };
-    public static bool Seeking => StratJournalManager.Viewing?.SeekingTo != null;
-    public static bool Settling => StratJournalManager.Viewing is { Settling: true };
-    public static bool Pausing => StratJournalManager.Viewing?.Pausing != null;
-    public static int Speed => StratJournalManager.Viewing?.SpeedIndex ?? 0;
+    public static bool Watching => StratWatch.Watching != null;
+    public static bool Playing => StratWatch.Viewing is { Playing: true };
+    public static bool AuthorTiming => StratWatch.Viewing is { AuthorTiming: true };
+    public static bool Seeking => StratWatch.Viewing?.SeekingTo != null;
+    public static bool Settling => StratWatch.Viewing is { Settling: true };
+    public static bool Pausing => StratWatch.Viewing?.Pausing != null;
+    public static int Speed => StratWatch.Viewing?.SpeedIndex ?? 0;
     public static int Played => TasBridge.Played;
     public static int Total => TasBridge.TotalFrames;
     /// On its way to a frame, or not started yet.
@@ -150,7 +150,7 @@ static class Watched
         int played = Journal.Played;
         if (Order.Count == 0 || Order[^1] != played) { Order.Add(played); Speeds[played] = TasBridge.PlaybackSpeed; }
         Updates[played] = Updates.GetValueOrDefault(played) + 1;
-        if (StratJournalManager.Variation != null || level.Tracker.GetEntity<global::Celeste.Player>() is not { } madeline) return;
+        if (StratWatch.Variation != null || level.Tracker.GetEntity<global::Celeste.Player>() is not { } madeline) return;
         if (first.TryAdd(played, madeline.ExactPosition)) return;
         Compared++;
         if (first[played] != madeline.ExactPosition) Moved.Add(played);

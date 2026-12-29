@@ -6,47 +6,30 @@ using System.Text.RegularExpressions;
 
 namespace Celeste.Mod.StratJournal;
 
-/// A light read of one .tas file, for the journal and tests: comments with the frames CelesteTAS
-/// would attach them to, input line lengths, room labels, and the first console load. It doesn't follow
-/// Read, Repeat or Play; playback uses CelesteTAS's own parse.
 public sealed class TasScan
 {
     static readonly Regex LoadCommand = new(@"^(load|hard|rmx2)\d*$", RegexOptions.IgnoreCase);
-    // CelesteTAS's room label, '#lvl_name' with an optional ' (2)' index
     static readonly Regex RoomLabel = new(@"^lvl_([^\(\)]*)(?:\s\((\d+)\))?$");
-    // a savestate breakpoint: `***[!]S[speed]`
     static readonly Regex SaveState = new(@"^\*\*\*!?[Ss]");
 
     public List<TasComment> Comments { get; } = new();
-    /// The file's lines.
     public string[] Lines { get; private set; } = Array.Empty<string>();
-    /// Frame an input line starts on → its frames.
     public Dictionary<int, int> LineLengths { get; } = new();
-    /// The input lines with frames, in order: the frame each starts on, its line (from 1) and frames.
     public List<(int Frame, int Line, int Frames)> InputLines { get; } = new();
     public int TotalFrames { get; private set; }
-    /// The rooms named by room labels (#lvl_…), in file order without repeats.
     public List<string> Rooms { get; } = new();
-    /// The first console load's chapter (an ID or SID), or null when there's none.
     public string LoadArea { get; private set; }
-    /// Its side: 0 for load (A), 1 for hard (B), 2 for rmx2 (C).
     public int LoadSide { get; private set; }
-    /// Its room, or null when it loads the chapter's start or a position.
     public string LoadRoom { get; private set; }
-    /// Its position, when it loads one.
     public float? LoadX { get; private set; }
     public float? LoadY { get; private set; }
-    /// The file uses Read, Repeat or Play, so its frames here may differ from playback.
     public bool HasIncludes { get; private set; }
-    /// The frame the file's first savestate breakpoint (`***S`) stops at, or null when it has none.
     public int? SaveStateFrame { get; private set; }
 
-    /// This scan as a parse of its one file.
     public TasParse Parse => new(Comments, TotalFrames, LineLength, _ => Lines);
 
     public int LineLength(int frame) => LineLengths.GetValueOrDefault(frame);
 
-    /// The frames played before this scan and another of the same strat (a variation) first differ.
     public int SameUntil(TasScan other)
     {
         for (int i = 0; i < InputLines.Count && i < other.InputLines.Count; i++)
@@ -81,7 +64,6 @@ public sealed class TasScan
     {
         string text = line.Substring(1).Trim();
         Comments.Add(new TasComment(TotalFrames, path, number, text));
-        // a label is '#' right before a letter, as in CelesteTAS
         var room = line.Length >= 2 && char.IsLetter(line[1]) ? RoomLabel.Match(text) : Match.Empty;
         if (room.Success && !Rooms.Contains(room.Groups[1].Value.Trim())) Rooms.Add(room.Groups[1].Value.Trim());
     }
@@ -110,7 +92,6 @@ public sealed class TasScan
         else if (args.Count >= 4 && Number(args[2], out float x) && Number(args[3], out float y)) (LoadX, LoadY) = (x, y);
     }
 
-    /// A room written by its name or its label, lvl_<name>.
     public static string RoomName(string room) => room.StartsWith("lvl_") ? room.Substring(4) : room;
 
     static bool Number(string text, out float value) =>

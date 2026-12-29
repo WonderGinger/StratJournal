@@ -90,7 +90,7 @@ static class Checks
 
     static IEnumerator FromTheMenu()
     {
-        Note(StratJournalManager.Watch(entry), "a watch begins from the menu");
+        Note(StratWatch.Watch(entry), "a watch begins from the menu");
         yield return Until(() => Journal.Settling, "it settles on the level's first frame", 20);
         int at = Journal.Played;
         Watched.Clear();
@@ -107,10 +107,10 @@ static class Checks
     {
         Read(strat);
         lines.Add($"     {entry.Path}");
-        StratJournalManager.StopWatching();
+        StratWatch.StopWatching();
         yield return Updates(10);
         Watched.NewStrat();
-        Note(StratJournalManager.Watch(entry), "a watch begins");
+        Note(StratWatch.Watch(entry), "a watch begins");
         yield return Until(() => Journal.Ready && Journal.Played > 0, "it plays", said: false);
         if (scan.HasIncludes) { yield return Until(() => TasBridge.Paused && Journal.Played >= Journal.Total, "it plays to the end", 60); yield break; }
         // the first frame can show before the fast-forward to the author's ***S
@@ -371,35 +371,35 @@ static class Checks
 
     static IEnumerator Variations()
     {
-        var run = StratJournalManager.Variations;
+        var run = StratWatch.Variations;
         Note(run != null && Journal.Total == end, "the strat has variations");
         // another value of the first range, as a click on its box picks it
-        var current = StratJournalManager.PlayingValues();
+        var current = StratWatch.PlayingValues();
         int value = run.Trials.Select(t => t.Ends[0].Value).First(v => v != current[0]), trial = run.Pick(current, 0, value).Value, at = Journal.Played;
-        Note(StratJournalManager.Pick(0, value), $"a variation is picked: trial {trial}, {value} in place of {current[0]}");
+        Note(StratWatch.Pick(0, value), $"a variation is picked: trial {trial}, {value} in place of {current[0]}");
         yield return Arrived("the variation");
-        int total = StratJournalManager.PlayingScan.TotalFrames;
-        Note(StratJournalManager.Variation == trial && Journal.Played == at && TasBridge.Paused && Journal.Total == total, $"on the same frame, paused: {Journal.Played} of {Journal.Total}");
+        int total = StratWatch.PlayingScan.TotalFrames;
+        Note(StratWatch.Variation == trial && Journal.Played == at && TasBridge.Paused && Journal.Total == total, $"on the same frame, paused: {Journal.Played} of {Journal.Total}");
         yield return Press(Restart);
         yield return Until(() => Journal.Ready && Journal.Played > start && Journal.Played < pause, "Restart plays the variation");
-        Note(StratJournalManager.Variation == trial && Journal.Total == total && StratJournalManager.PlayingValues()[0] == value, "and keeps it");
+        Note(StratWatch.Variation == trial && Journal.Total == total && StratWatch.PlayingValues()[0] == value, "and keeps it");
     }
 
     static IEnumerator Stopping()
     {
         Level left = null;
-        StratJournalManager.StopWatching();
+        StratWatch.StopWatching();
         yield return Updates(10);
-        StratJournalManager.Watch(entry, level => left = level);
+        StratWatch.Watch(entry, level => left = level);
         bool settled = false;
         yield return Until(() => { settled |= Journal.Settling; return Journal.Ready && Journal.Played > start; }, "a watch begins from a level");
-        Note(!settled && StratJournalManager.Variation == null && Journal.Total == end, "without settling, and without the last watch's variation");
+        Note(!settled && StratWatch.Variation == null && Journal.Total == end, "without settling, and without the last watch's variation");
         yield return Press(Stop);
         yield return Until(() => left != null, "Stop leaves as the watch asked");
         yield return Updates(5);
         Note(!Journal.Watching && !TasBridge.Running, "Stop ends the watch and the TAS");
 
-        StratJournalManager.Watch(entry);
+        StratWatch.Watch(entry);
         yield return Until(() => Journal.Ready && Journal.Played > start, "another watch begins");
         TasBridge.Stop();
         yield return Until(() => !Journal.Watching, "stopping CelesteTAS ends the watch");
@@ -408,7 +408,7 @@ static class Checks
     static IEnumerator PlayingFromHere()
     {
         yield return Updates(10);
-        StratJournalManager.Watch(entry);
+        StratWatch.Watch(entry);
         yield return Until(() => Journal.Ready && Journal.Played >= start + 10, "a watch to play from");
         var speedrunTool = SpeedrunTool.SpeedrunToolSettings.Instance;
         speedrunTool.Enabled = false;
@@ -443,7 +443,7 @@ static class Checks
 
     static IEnumerator TheQuickMenu()
     {
-        StratJournalManager.Watch(entry);
+        StratWatch.Watch(entry);
         yield return Until(() => Journal.Ready && Journal.Played >= start + 10, "a watch to open the quick menu in");
         yield return Press(Quick);
         yield return Updates(3);
@@ -452,6 +452,15 @@ static class Checks
         yield return Press(Quick);
         yield return Updates(3);
         Note(!level.Paused && level.Entities.FindFirst<TextMenu>() == null, "and again closes it");
+        yield return Updates(30);
+        var celesteTas = TAS.Module.CelesteTasSettings.Instance;
+        celesteTas.Enabled = false;
+        yield return Press(Quick);
+        yield return Updates(3);
+        Note(level.Entities.FindFirst<TextMenu>() is { Focused: true }, "it opens with CelesteTAS switched off too");
+        yield return Press(Quick);
+        yield return Updates(3);
+        celesteTas.Enabled = true;
     }
 
     static OuiStratJournal Book => (Monocle.Engine.Scene as Overworld)?.Current as OuiStratJournal is { Focused: true } book ? book : null;
@@ -460,7 +469,7 @@ static class Checks
 
     static IEnumerator ToTheJournalAndBack()
     {
-        StratJournalManager.StopWatching();
+        StratWatch.StopWatching();
         yield return Updates(10);
         var level = (Level)Monocle.Engine.Scene;
         int deaths = level.Session.Deaths;

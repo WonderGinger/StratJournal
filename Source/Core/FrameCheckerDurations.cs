@@ -5,19 +5,13 @@ using System.Linq;
 
 namespace Celeste.Mod.StratJournal;
 
-/// Frame Checker's experiment_durations.csv: for each trial, the frames each varied input line
-/// took (the ones under its `# range:` and `# until:` lines), by the line's number in the TAS.
-/// With it, every trial can be played as Frame Checker played it: a variation of the strat.
 public sealed class FrameCheckerDurations
 {
     public const string FileName = "experiment_durations.csv";
 
-    /// The varied lines (from 1), in the file's column order.
     public int[] Lines { get; private set; }
-    /// Each trial's frames, one per line in Lines, by trial id.
     public Dictionary<int, int[]> Trials { get; } = new();
 
-    /// Reads the file; null with an error when it isn't one.
     public static FrameCheckerDurations Parse(string csv, out string error)
     {
         error = null;
@@ -40,9 +34,6 @@ public sealed class FrameCheckerDurations
         return durations;
     }
 
-    /// Why these durations don't belong to a strat with these lines and the results that fit it, or
-    /// null when they do: the same varied lines, the same trials, and each trial's range frames its
-    /// values there.
     public string Mismatch(IReadOnlyList<string> lines, FrameCheckerRun run)
     {
         var varied = VariedLines(lines);
@@ -53,7 +44,6 @@ public sealed class FrameCheckerDurations
         for (int range = 0; range < ranges.Count; range++)
         {
             int column = Array.IndexOf(Lines, ranges[range]);
-            // a range on a command has no frames
             if (column < 0) return $"line {ranges[range]} isn't an input line";
             foreach (var trial in run.Trials)
                 if (Trials[trial.Id][column] != trial.Ends[range].Value)
@@ -62,7 +52,6 @@ public sealed class FrameCheckerDurations
         return null;
     }
 
-    /// The strat's lines played as a trial: each varied line with the trial's frames.
     public string[] Apply(IReadOnlyList<string> lines, int trial)
     {
         var varied = lines.ToArray();
@@ -73,12 +62,9 @@ public sealed class FrameCheckerDurations
         return varied;
     }
 
-    /// The input lines (from 1) under the strat's `# range:` lines, in order.
     public static List<int> RangeLines(IReadOnlyList<string> lines) =>
         FrameCheckerRun.RangesIn(lines).Select(r => FrameCheckerLines.Target(lines, r.Line)?.Line ?? 0).ToList();
 
-    // the input lines under `# range:` and `# until:` lines (`##` lines are switched off), 0 frames
-    // long included: a trial may play a line that way
     static HashSet<int> VariedLines(IReadOnlyList<string> lines)
     {
         var varied = new HashSet<int>();

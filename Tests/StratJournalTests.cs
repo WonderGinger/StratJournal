@@ -300,6 +300,31 @@ public class StratJournalTests
     }
 
     [Fact]
+    public void EachMistakeIsSaidWhenItsMade()
+    {
+        var made = new (string Mistake, string[] Strat)[]
+        {
+            (Mistakes.UnknownKind("Txt", AllKinds), new[] { "# @Txt, hi", "   5,R" }),
+            (Mistakes.UnknownOption("Text", "sde", "at, side, x, y, for, until, lead"), new[] { "# @Text, hi, sde=below", "   5,R" }),
+            (Mistakes.UnknownOption("Pause", "for", "none"), new[] { "# @Pause, 1, for=30", "   5,R" }),
+            (Mistakes.Unreadable("Text"), new[] { "# @Text, \"hi", "   5,R" }),
+            (Mistakes.Unreadable("Text"), new[] { "# @Text: hi", "   5,R" }),
+            (Mistakes.Empty("Room"), new[] { "# @Room", "   5,R" }),
+            (Mistakes.Missing("Marker", "x, y"), new[] { "# @Marker, 1", "   5,R" }),
+            (Mistakes.Missing("Zone", "left, top, right, bottom"), new[] { "# @Zone, 1, 2", "   5,R" }),
+            (Mistakes.WrongValue("at", "left", "top, bottom, center, player"), new[] { "# @Text, hi, at=left", "   5,R" }),
+            (Mistakes.WrongValue("Speed", "8", "> 0, < 5"), new[] { "# @Speed, 8", "   5,R" }),
+            (Mistakes.Twice("for"), new[] { "# @Text, hi, for=1, for=2", "   5,R" }),
+            (Mistakes.Twice("Room"), new[] { "# @Room, a", "# @Room, b", "   5,R" }),
+            (Mistakes.ForAndUntil(), new[] { "# @Text, hi, for=30, until=Jump", "   5,R", "#Jump", "   5,R" }),
+            (Mistakes.NoInputBelow(), new[] { "   5,R", "# @Text, hi" }),
+            (Mistakes.NoLabelBelow("Jump"), new[] { "# @Text, hi, until=Jump", "   5,R" }),
+            (Mistakes.NoFrameCheckerLine(), new[] { "# @Check, hi", "   5,R" }),
+        };
+        Assert.All(made, m => Assert.Equal(m.Mistake, Assert.Single(Timeline(m.Strat).Errors).Message));
+    }
+
+    [Fact]
     public void OnlyTimingThatWorksIsTheAuthors()
     {
         Assert.True(PlaybackFile.HasTiming(new[] { "# @Pause, 1" }));
@@ -1466,6 +1491,37 @@ public class StratJournalTests
         finally
         {
             if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    // as a virus scanner does with files that were just unpacked
+    static FileStream Hold(string folder) => File.Open(Path.Combine(folder, "strats", "a", "a.tas"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+    [Fact]
+    public void AFolderStillHeldIsSwappedInOnceItsLetGo()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "wm-journal-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string published = Path.Combine(root, "fetched"), release = JournalFetch.ReleasePath(published), strat = Path.Combine(published, "strats", "a", "a.tas");
+            JournalFetch.Unpack(Release(("strats/a/a.tas", "old")), published);
+            JournalFetch.Unpack(Release(("strats/a/a.tas", "new")), release);
+            if (OperatingSystem.IsWindows())
+                using (Hold(release))
+                {
+                    Assert.Throws<IOException>(() => JournalFetch.Swap(release, published));
+                    Assert.Equal("old", File.ReadAllText(strat));
+                }
+            var held = Hold(release);
+            var letGo = System.Threading.Tasks.Task.Delay(200).ContinueWith(_ => held.Dispose());
+            JournalFetch.Swap(release, published);
+            Assert.Equal("new", File.ReadAllText(strat));
+            Assert.False(Directory.Exists(published + ".old"));
+            letGo.Wait();
+        }
+        finally
+        {
+            if (Directory.Exists(root)) JournalFetch.Delete(root);
         }
     }
 }

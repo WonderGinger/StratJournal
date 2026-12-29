@@ -7,9 +7,6 @@ using System.Text.Json.Serialization;
 
 namespace Celeste.Mod.StratJournal;
 
-/// The journal's index file: every strat's entry with its file's size, time and hash, so unchanged
-/// files aren't read again and what the game worked out about them is kept. It's plain JSON, so
-/// other tools (the training dashboard) can read it too.
 public static class JournalCache
 {
     public const int Version = 9;
@@ -27,8 +24,6 @@ public static class JournalCache
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    /// The cached entries by path. Empty when there's no index yet; empty with an error when it's
-    /// from another version or can't be read (it's rebuilt from the files).
     public static Dictionary<string, JournalEntry> Load(string path, out string error)
     {
         error = null;
@@ -50,9 +45,6 @@ public static class JournalCache
     public static void Save(string path, IEnumerable<JournalEntry> entries) =>
         SafeFile.Write(path, JsonSerializer.Serialize(new IndexFile { Version = Version, Strats = entries.ToList() }, Json));
 
-    /// Every strat in the folders, in their order: the cached entry when its file is unchanged (same
-    /// size and time, or else the same content), the file read again otherwise. `changed` says
-    /// whether the index differs from the cache; `problems` lists folders that couldn't be read.
     public static List<JournalEntry> Refresh(IEnumerable<(string Root, string Prefix)> folders, Dictionary<string, JournalEntry> cached,
         out bool changed, out List<string> problems)
     {
@@ -83,7 +75,6 @@ public static class JournalCache
                 if (old != null && old.Folder == folder && entry.ReadError == null && old.Hash.Length > 0 && entry.Hash == old.Hash
                     && entry.ResultsStamp == old.ResultsStamp)
                 {
-                    // the same content with a new time: keep what was worked out about it
                     (old.Size, old.Modified) = (entry.Size, entry.Modified);
                     entry = old;
                 }
@@ -97,7 +88,6 @@ public static class JournalCache
     static bool Unchanged(string path, JournalEntry old)
     {
         var info = new FileInfo(path);
-        // a new or changed Frame Checker run counts as a change too
         return info.Exists && info.Length == old.Size && info.LastWriteTimeUtc == old.Modified
             && StratResults.StampOf(path) == old.ResultsStamp;
     }

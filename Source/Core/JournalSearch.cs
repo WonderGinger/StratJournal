@@ -4,14 +4,9 @@ using System.Linq;
 
 namespace Celeste.Mod.StratJournal;
 
-/// What a search asks for. An empty field matches every strat. The text matches when each of its
-/// words is somewhere in the name, file name, note, tags, sections, rooms, chapter, checkpoint,
-/// category, date or credit; "after:2026-06" and "before:2026-06-15" match dated strats from that
-/// day (or month, or year) on, or before it.
 public sealed class JournalQuery
 {
     public string Text { get; set; } = "";
-    /// A chapter and side as JournalEntry.ChapterSide gives them ("The Summit A").
     public string Chapter { get; set; }
     public string Category { get; set; }
 
@@ -30,7 +25,6 @@ public sealed class JournalQuery
             : haystack.Contains(w, StringComparison.OrdinalIgnoreCase));
     }
 
-    // "after:2026-06" → "2026-06": a year, month or day, which compare as text with yyyy-MM-dd dates
     static string DateBound(string word, string prefix)
     {
         if (!word.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
@@ -45,7 +39,6 @@ public static class JournalSearch
 {
     public static List<JournalEntry> Find(IEnumerable<JournalEntry> entries, JournalQuery query) => entries.Where(query.Matches).ToList();
 
-    /// The different values a field has among the strats, sorted, for a filter's choices.
     public static List<string> Values(IEnumerable<JournalEntry> entries, Func<JournalEntry, IEnumerable<string>> field) =>
         entries.SelectMany(field)
             .Where(v => !string.IsNullOrWhiteSpace(v))
@@ -53,14 +46,11 @@ public static class JournalSearch
             .OrderBy(v => v, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    /// `# @Category, ARB, Any%` names two categories.
     public static IEnumerable<string> Categories(JournalEntry e) =>
         e.Category.Split(',').Select(c => c.Trim()).Where(c => c.Length > 0);
 
     public static bool InChapter(JournalEntry e, string areaSid, int side) => e.AreaSid == areaSid && e.Side == side;
 
-    /// A chapter side's strats, nearest first: in the room, then in the room's checkpoint (null
-    /// when it isn't known), then the rest of the chapter. Each strat is in one list.
     public static NearbyStrats Nearby(IEnumerable<JournalEntry> entries, string areaSid, int side, string room, string checkpoint)
     {
         var nearby = new NearbyStrats();

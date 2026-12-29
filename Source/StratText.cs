@@ -19,7 +19,6 @@ public static class StratText
     }
 }
 
-/// Text for something drawn every frame, made again only when what it's about changes.
 public sealed class CachedText<T>(Func<T, string> make)
 {
     T about;

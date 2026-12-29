@@ -5,31 +5,22 @@ using System.Linq;
 
 namespace Celeste.Mod.StratJournal;
 
-/// What a `# @` line says, as its kind reads it. What depends on the lines around it (its frames, the
-/// input line below it) is AnnotationTimeline's to work out.
 public abstract record AnnotationReading;
 
-/// A line with mistakes: it says nothing else.
 public sealed record WrongReading(IReadOnlyList<string> Errors) : AnnotationReading;
-/// Something to draw, without its place in the TAS yet.
 public sealed record DrawnReading(Annotation Annotation) : AnnotationReading;
-/// Words for the Frame Checker lines above the same input line; no duration of its own is null.
 public sealed record CheckReading(CheckKind Kind, string Text, LabelSide Side, Duration? Duration, int Lead) : AnnotationReading;
 public sealed record SectionReading(string Name) : AnnotationReading;
 public sealed record PauseReading(float Seconds, string Text) : AnnotationReading;
 public sealed record SpeedReading(float Speed) : AnnotationReading;
-/// Something about the strat itself: the line's text, and its arguments. Once when a strat has one.
 public sealed record StratReading(StratField Field, string Value, IReadOnlyList<string> Values, bool Once) : AnnotationReading;
 
 public enum StratField { Strat, Checkpoint, Category, Room, Tags, Credit, Date, Note }
 
-/// A kind of `# @` line: its name, its options, and how it's read. A new kind is a class here,
-/// listed in AnnotationKinds; one that's drawn also needs a renderer in the game.
 public abstract class AnnotationKind
 {
     public abstract string Name { get; }
     public virtual IReadOnlyList<string> Options => Array.Empty<string>();
-    /// Reads a line of this kind. What it returns counts only when it adds no errors.
     public abstract AnnotationReading Read(AnnotationLine line, List<string> errors);
 
     protected static bool Number(string text, string what, List<string> errors, out float value)
@@ -39,11 +30,9 @@ public abstract class AnnotationKind
         return false;
     }
 
-    /// side=, above when it isn't given.
     protected static LabelSide Side(AnnotationLine line, List<string> errors) =>
         line.Options.TryGetValue("side", out string side) ? LabelSides.Parse(side, errors) ?? LabelSide.Above : LabelSide.Above;
 
-    /// for=, until= and lead=: how long it shows (null when the line doesn't say), and how much earlier.
     protected static (Duration? Duration, int Lead) Timing(AnnotationLine line, List<string> errors)
     {
         Duration? duration = null;
@@ -67,7 +56,6 @@ public abstract class AnnotationKind
         return (duration, lead);
     }
 
-    /// A label given after the numbers, or as label=.
     protected static string Label(AnnotationLine line, int after, List<string> errors)
     {
         string positional = line.Args.Count > after ? line.Shown(after) : null;
@@ -77,11 +65,9 @@ public abstract class AnnotationKind
     }
 }
 
-/// A kind that's drawn on some frames.
 public abstract class DrawnKind : AnnotationKind
 {
     protected abstract Duration DefaultDuration { get; }
-    /// Fills the annotation's fields from the line.
     protected abstract void Fill(Annotation a, AnnotationLine line, List<string> errors);
 
     public sealed override AnnotationReading Read(AnnotationLine line, List<string> errors)
@@ -93,8 +79,6 @@ public abstract class DrawnKind : AnnotationKind
     }
 }
 
-/// `# @Text, words, at=top|bottom|center|player, side=above|below|left|right, x=, y=`: a caption,
-/// moved by x and y (game pixels), and on that side of Madeline with at=player (above by default).
 public sealed class TextKind : DrawnKind
 {
     static readonly string[] All = { "at", "side", "x", "y", "for", "until", "lead" };
@@ -123,8 +107,6 @@ public sealed class TextKind : DrawnKind
     }
 }
 
-/// `# @Marker, x, y[, label], side=above|below|left|right`: a pin on a spot in the room, its stem
-/// and label on that side of it (above by default).
 public sealed class MarkerKind : DrawnKind
 {
     static readonly string[] All = { "label", "side", "for", "until", "lead" };
@@ -143,10 +125,6 @@ public sealed class MarkerKind : DrawnKind
     }
 }
 
-/// `# @Zone, left, top, right, bottom[, label], side=above|below|left|right`: a rectangle in the
-/// room, its edges in world pixels as CelesteTAS copies a selected area (right-drag with the info
-/// HUD key held), its label outside that edge (above by default). Right and bottom are inside it,
-/// so it's right - left + 1 pixels wide.
 public sealed class ZoneKind : DrawnKind
 {
     static readonly string[] All = { "label", "side", "for", "until", "lead" };
@@ -167,13 +145,9 @@ public sealed class ZoneKind : DrawnKind
     }
 }
 
-/// `# @Check, words, side=above|below|left|right`: marks the Frame Checker lines (FrameCheckerLines)
-/// above the same input line to be shown, in its words: beside the range's boxes when there are
-/// results, else at the bottom.
 public sealed class CheckKind : AnnotationKind
 {
-    // shorter than this can't be read
-    public const int MinFrames = 30;
+    public const int MinReadableFrames = 30;
     static readonly string[] All = { "side", "for", "until", "lead" };
     public override string Name => "Check";
     public override IReadOnlyList<string> Options => All;
@@ -188,7 +162,6 @@ public sealed class CheckKind : AnnotationKind
     }
 }
 
-/// `# @Section, name`: titles the part of the strat from its frame to the next section.
 public sealed class SectionKind : AnnotationKind
 {
     public override string Name => "Section";
@@ -201,7 +174,6 @@ public sealed class SectionKind : AnnotationKind
     }
 }
 
-/// `# @Speed, n`: the lines below it play at that speed, until the next one.
 public sealed class SpeedKind : AnnotationKind
 {
     public override string Name => "Speed";
@@ -209,7 +181,6 @@ public sealed class SpeedKind : AnnotationKind
     public override AnnotationReading Read(AnnotationLine line, List<string> errors)
     {
         float speed = 1f;
-        // CelesteTAS fast-forwards at FastSpeed, hiding annotations
         if (line.Args.Count == 0) errors.Add(Mistakes.Empty(Name));
         else if (line.Args.Count != 1 || !float.TryParse(line.Args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out speed) || !(speed > 0 && speed < PlaybackFile.FastSpeed))
             errors.Add(Mistakes.WrongValue(Name, line.Joined, $"> 0, < {PlaybackFile.FastSpeed}"));
@@ -217,10 +188,8 @@ public sealed class SpeedKind : AnnotationKind
     }
 }
 
-/// `# @Pause, seconds[, text]`: playback stops before the line below it for that long.
 public sealed class PauseKind : AnnotationKind
 {
-    /// Longer pauses are surely a typo.
     const float MaxSeconds = 60f;
     public override string Name => "Pause";
 
@@ -234,7 +203,6 @@ public sealed class PauseKind : AnnotationKind
     }
 }
 
-/// A line about the strat itself, for the journal: `# @Strat, name`, `# @Tags, a, b`, `# @Note, text`.
 public class StratKind(StratField field, bool once = true, bool canBeEmpty = false) : AnnotationKind
 {
     public override string Name { get; } = field.ToString();
@@ -247,7 +215,6 @@ public class StratKind(StratField field, bool once = true, bool canBeEmpty = fal
     }
 }
 
-/// `# @Date, 2026-12-14`: a day, a month or a year.
 public sealed class DateKind() : StratKind(StratField.Date)
 {
     static readonly string[] Formats = { "yyyy-MM-dd", "yyyy-MM", "yyyy" };
@@ -263,7 +230,6 @@ public sealed class DateKind() : StratKind(StratField.Date)
 
 public static class AnnotationKinds
 {
-    /// Every kind, in the order mistakes list them.
     public static readonly IReadOnlyList<AnnotationKind> All = new AnnotationKind[]
     {
         new StratKind(StratField.Strat, canBeEmpty: true),
@@ -279,7 +245,6 @@ public static class AnnotationKinds
 
     static readonly Dictionary<string, AnnotationKind> ByName = All.ToDictionary(k => k.Name, StringComparer.OrdinalIgnoreCase);
 
-    /// What a comment says, or null when it isn't a `# @` line.
     public static AnnotationReading Read(string comment)
     {
         if (AnnotationLine.Parse(comment) is not { } line) return null;

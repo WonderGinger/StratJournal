@@ -3,12 +3,8 @@ using System.Text;
 
 namespace Celeste.Mod.StratJournal;
 
-/// Splits arguments the way CelesteTAS splits command arguments: by commas, or by spaces when the
-/// first separator is a space. Double quotes keep separators inside one argument.
 public static class TasArgs
 {
-    /// The raw arguments (quotes kept) of the text after a command or kind name. Null if a
-    /// quote isn't closed or the text starts with neither. The separator is ", " or " ".
     public static List<string> Split(string rest, out string separator)
     {
         separator = ", ";
@@ -36,7 +32,6 @@ public static class TasArgs
             if (c == '"') { quoted = true; arg.Append(c); continue; }
             if (commas ? c == ',' : char.IsWhiteSpace(c))
             {
-                // runs of spaces are one separator; empty arguments between commas are kept
                 if (commas || arg.Length > 0) args.Add(arg.ToString().Trim());
                 arg.Clear();
                 continue;
@@ -49,7 +44,6 @@ public static class TasArgs
         return args;
     }
 
-    /// An argument without its quotes: `"a, b"` is `a, b`, and `\"` inside quotes is a quote.
     public static string Unquote(string raw)
     {
         if (raw.IndexOf('"') < 0) return raw;

@@ -5,23 +5,16 @@ using System.Text.RegularExpressions;
 
 namespace Celeste.Mod.StratJournal;
 
-/// One annotation comment split up: `# @Kind, arg, arg, name=value`. Arguments are split like
-/// CelesteTAS command arguments (see TasArgs); an argument that starts with `name=` is an option.
 public sealed class AnnotationLine
 {
     static readonly Regex OptionRegex = new(@"^([A-Za-z][A-Za-z0-9_]*)\s*=\s*(.*)$", RegexOptions.Singleline);
 
     public string Kind { get; private set; } = "";
-    /// Positional arguments, without quotes.
     public List<string> Args { get; } = new();
-    /// name=value options, without quotes; names aren't case-sensitive.
     public Dictionary<string, string> Options { get; } = new(StringComparer.OrdinalIgnoreCase);
-    /// The separator the line uses between arguments: ", " or " ".
     public string Separator { get; private set; } = ", ";
     public string Error { get; private set; }
 
-    /// The annotation in a comment, or null if the comment isn't one: its text, after the '#' (which
-    /// may be stripped already, as CelesteTAS does), starts with '@'.
     public static AnnotationLine Parse(string comment)
     {
         string body = Body(comment);
@@ -47,15 +40,13 @@ public sealed class AnnotationLine
         return line;
     }
 
-    /// The arguments as one text, as they're written.
     public string Joined => string.Join(Separator, Args).Trim();
 
-    /// The arguments from `skip` on as text to show, its typed `\n`s as line breaks.
     public string Shown(int skip = 0) => Shown(string.Join(Separator, Args.Skip(skip)));
 
-    /// Text to show, its typed `\n`s as line breaks.
     public static string Shown(string text) => text.Replace("\\n", "\n");
 
+    // CelesteTAS strips the '#' already
     static string Body(string comment)
     {
         if (comment == null) return null;
