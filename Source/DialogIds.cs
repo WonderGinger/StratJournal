@@ -48,4 +48,14 @@ public static class DialogIds
     public const string FetchNeedsUpdateId = "SJ_FETCH_NEEDS_UPDATE";
     public const string FetchNoneId = "SJ_FETCH_NONE";
     public const string FetchFailedId = "SJ_FETCH_FAILED";
+    public const string TagsId = "SJ_TAGS";
+    public const string CreditId = "SJ_CREDIT";
+    public const string CheckpointId = "SJ_CHECKPOINT";
+    public const string OneStratId = "SJ_ONE_STRAT";
+    public const string StratCountId = "SJ_STRAT_COUNT";
+    public const string UnnamedStratId = "SJ_UNNAMED_STRAT";
+    public const string NoResultsId = "SJ_NO_RESULTS";
+    public const string NoStratsId = "SJ_NO_STRATS";
+    public const string NoStratsHereId = "SJ_NO_STRATS_HERE";
+    public const string FrameOfId = "SJ_FRAME_OF";
 }

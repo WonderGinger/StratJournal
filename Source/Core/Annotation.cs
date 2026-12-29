@@ -60,8 +60,8 @@ public sealed class Annotation
     public float Y { get; set; }
     public float Width { get; set; }
     public float Height { get; set; }
-    /// A `# @Check`'s range's values, from the strat's Frame Checker results; null without them.
-    public FrameWindow Window { get; set; }
+    /// Where each value of a `# @Check`'s range ends its line, from the strat's Frame Checker results; null without them.
+    public List<(int Value, float X, float Y)> Ends { get; set; }
     /// A `# @Check`'s input line's frames from the anchor (0 for a command line).
     public int CheckedFrames { get; init; }
 }

@@ -13,8 +13,7 @@ public readonly record struct TasRange(int Start, int End, string Keys, int Line
 
 /// One row of a Frame Checker export: a trial's state when one block ended. Block n ends after the
 /// n-th ranged line; the last block is the end of the experiment.
-public readonly record struct TrialBlock(int Trial, int Variable, int Start, int End, int Value, string Input,
-    float X, float Y, float SpeedX, float SpeedY, int State, int Frames);
+public readonly record struct TrialBlock(int Trial, int Variable, int Start, int End, int Value, string Input, float X, float Y);
 
 /// A trial: where it ended each range's line, one block per range in order.
 public readonly record struct RangeTrial(int Id, TrialBlock[] Ends);
@@ -28,7 +27,6 @@ public sealed class FrameCheckerRun
     public string AreaSid { get; private set; } = "";
     public int AreaMode { get; private set; }
     public int Columns { get; private set; }
-    public List<TrialBlock> Blocks { get; } = new();
     /// The trials, by id.
     public List<RangeTrial> Trials { get; private set; } = new();
 
@@ -90,18 +88,19 @@ public sealed class FrameCheckerRun
         if (at >= lines.Count) { error = "no rows"; return null; }
         var header = Cells(lines[at++]);
         int Column(string name) => header.FindIndex(h => h.Equals(name, StringComparison.OrdinalIgnoreCase));
-        string[] names = { "TrialID", "VariableIndex", "StartValue", "EndValue", "Value", "InputString", "X", "Y", "SpeedX", "SpeedY", "State", "Frames" };
+        string[] names = { "TrialID", "VariableIndex", "StartValue", "EndValue", "Value", "InputString", "X", "Y" };
         int[] columns = names.Select(Column).ToArray();
         if (columns.Any(c => c < 0)) { error = "its columns aren't Frame Checker's"; return null; }
+        var blocks = new List<TrialBlock>();
         for (; at < lines.Count; at++)
         {
             var cells = Cells(lines[at]);
             if (cells.Count < header.Count) { error = $"row {at + 1} is short"; return null; }
             string Cell(int i) => cells[columns[i]];
-            run.Blocks.Add(new TrialBlock(Int(Cell(0)), Int(Cell(1)), Int(Cell(2)), Int(Cell(3)), Int(Cell(4)), Cell(5),
-                Float(Cell(6)), Float(Cell(7)), Float(Cell(8)), Float(Cell(9)), Int(Cell(10)), Int(Cell(11))));
+            blocks.Add(new TrialBlock(Int(Cell(0)), Int(Cell(1)), Int(Cell(2)), Int(Cell(3)), Int(Cell(4)), Cell(5),
+                Float(Cell(6)), Float(Cell(7))));
         }
-        run.Trials = run.Blocks.GroupBy(b => b.Trial).OrderBy(g => g.Key)
+        run.Trials = blocks.GroupBy(b => b.Trial).OrderBy(g => g.Key)
             .Select(g => new RangeTrial(g.Key, g.Where(b => b.Variable < run.Columns).OrderBy(b => b.Variable).ToArray())).ToList();
         foreach (var (id, ends) in run.Trials)
             if (ends.Length != run.Columns || ends.Where((b, i) => b.Variable != i).Any()) { error = $"trial {id} doesn't have one row for each range"; return null; }

@@ -80,7 +80,7 @@ public static class JournalFetch
         var after = Strats(release);
         int added = after.Keys.Count(k => !before.ContainsKey(k));
         int removed = before.Keys.Count(k => !after.ContainsKey(k));
-        int updated = after.Count(s => before.TryGetValue(s.Key, out string old) && !SameFolder(old, s.Value));
+        int updated = after.Count(s => before.TryGetValue(s.Key, out string old) && !SameFiles(old, s.Value));
         return new Changes(added, updated, removed);
     }
 
@@ -91,7 +91,7 @@ public static class JournalFetch
             .ToDictionary(p => Path.GetRelativePath(root, p).Replace('\\', '/'), p => p, StringComparer.OrdinalIgnoreCase);
 
     // whether two strats' folders hold the same files with the same bytes
-    static bool SameFolder(string tas, string otherTas)
+    static bool SameFiles(string tas, string otherTas)
     {
         var a = Files(Path.GetDirectoryName(tas)!);
         var b = Files(Path.GetDirectoryName(otherTas)!);

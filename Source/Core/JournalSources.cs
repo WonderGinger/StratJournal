@@ -19,8 +19,8 @@ public static class JournalSources
         return text.Length == 0 || text.IndexOfAny(new[] { '\r', '\n', '"' }) >= 0 ? null : text;
     }
 
-    /// Whether two folder paths are the same but for case and a final separator.
-    public static bool SameFolder(string a, string b) =>
+    /// Whether two paths are the same but for case and a final separator.
+    public static bool SamePath(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(a.Trim()), Path.TrimEndingDirectorySeparator(b.Trim()), StringComparison.OrdinalIgnoreCase);
 
     /// A file's folder relative to a root, with '/' separators: "" at the top, null outside it.

@@ -95,9 +95,8 @@ public class RepoRulesTests
 
     [Fact]
     public void WritesFilesThroughATemporaryOne() => None(
-        Find<InvocationExpressionSyntax>(i => i.Expression.ToString() is "File.WriteAllText" or "File.WriteAllLines" or "File.WriteAllBytes"
-            && !i.ArgumentList.Arguments[0].ToString().EndsWith("\".tmp\"")),
-        "A crash mid-write leaves half a file. Write to path + \".tmp\", then File.Move(path + \".tmp\", path, true):");
+        Find<InvocationExpressionSyntax>(i => i.Expression.ToString().StartsWith("File.Write"), "SafeFile.cs"),
+        "A crash mid-write leaves half a file. Use SafeFile.Write:");
 
     static readonly string[] Allocates = { "ToString", "Clean", "Get", "ToList", "ToArray", "Select", "Where", "OrderBy", "Concat", "Format", "Join" };
 
@@ -119,7 +118,7 @@ public class RepoRulesTests
                  || node is BinaryExpressionSyntax add && add.IsKind(SyntaxKind.AddExpression)
                      && (add.Left is LiteralExpressionSyntax { Token.Value: string } || add.Right is LiteralExpressionSyntax { Token.Value: string })
              select $"{file.Name}:{node.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: {node.ToString().Split('\n')[0]}",
-            "Render and Update run every frame, many times over in a fast-forward. Keep the text and make it again only when what it shows changes (PlaybackBar's CachedNumber, Labels):");
+            "Render and Update run every frame, many times over in a fast-forward. Keep the text and make it again only when what it shows changes (CachedText, PlaybackBar's Labels):");
     }
 
     [Fact]

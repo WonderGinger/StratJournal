@@ -80,7 +80,6 @@ public static class StratJournalManager
     }
 
     static void Say(string message) => StratJournalModule.PopupMessage(message);
-    static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
     // ---- the journal -----------------------------------------------------------------
 
@@ -202,9 +201,6 @@ public static class StratJournalManager
         return index >= 0 ? index : int.MaxValue;
     }
 
-    public static bool InRoom(JournalEntry entry, Session session) =>
-        JournalSearch.InRoom(entry, session.Area.SID, (int)session.Area.Mode, session.Level);
-
     /// The checkpoint the session's room belongs to, by the map, or null.
     public static string CheckpointOf(Session session)
     {
@@ -214,7 +210,7 @@ public static class StratJournalManager
 
     /// The chapter and side as JournalEntry.ChapterSide names them.
     public static string ChapterSide(Session session) =>
-        $"{Dialog.Clean(AreaData.Get(session.Area).Name)} {"ABC"[Math.Clamp((int)session.Area.Mode, 0, 2)]}";
+        $"{Dialog.Clean(AreaData.Get(session.Area).Name)} {JournalEntry.SideLetter((int)session.Area.Mode)}";
 
     // ---- watching --------------------------------------------------------------------
 
@@ -242,7 +238,7 @@ public static class StratJournalManager
         int saveLine = Seeking.CanSeek(scan) ? Seeking.SavePoint(scan).Line : 0;
         if (!WritePlayback(entry.Path, scan, PlaybackPlan.FromStart(saveLine))) return false;
 
-        if (Watching == null && !SamePath(TasBridge.FilePath, PlaybackPath)) fileBefore = TasBridge.FilePath;
+        if (Watching == null && !JournalSources.SamePath(TasBridge.FilePath, PlaybackPath)) fileBefore = TasBridge.FilePath;
         (Watching, Variation) = (entry, variation);
         FindVariations();
         HasAuthorTiming = PlaybackFile.HasTiming(scan.Lines);
@@ -281,9 +277,7 @@ public static class StratJournalManager
         try
         {
             var file = PlaybackFile.Build(strat, scan, PlaybackPath, plan);
-            Directory.CreateDirectory(Path.GetDirectoryName(PlaybackPath)!);
-            File.WriteAllLines(PlaybackPath + ".tmp", file.Lines);
-            File.Move(PlaybackPath + ".tmp", PlaybackPath, true);
+            SafeFile.Write(PlaybackPath, string.Join(Environment.NewLine, file.Lines) + Environment.NewLine);
             playback = file;
             return true;
         }
@@ -407,7 +401,7 @@ public static class StratJournalManager
     {
         var parse = TasBridge.Parse();
         string file = TasBridge.FilePath;
-        if (playback != null && string.Equals(file, PlaybackPath, StringComparison.OrdinalIgnoreCase))
+        if (playback != null && JournalSources.SamePath(file, PlaybackPath))
         {
             file = playback.Strat;
             FindVariations();
@@ -424,7 +418,7 @@ public static class StratJournalManager
 
             Timeline = AnnotationTimeline.Build(parse, of => Fit(of).Run);
             // in Frame Checker's own folder the results are the last experiment's, not this one's
-            if (!SamePath(Path.Combine(file, ".."), FrameCheckerFolder))
+            if (!JournalSources.SamePath(Path.GetDirectoryName(file) ?? "", FrameCheckerFolder))
             {
                 ImportIntoFrameChecker(ResultsOf(file));
                 Fit(file);

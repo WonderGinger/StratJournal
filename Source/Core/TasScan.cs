@@ -16,7 +16,6 @@ public sealed class TasScan
     static readonly Regex RoomLabel = new(@"^lvl_([^\(\)]*)(?:\s\((\d+)\))?$");
     // a savestate breakpoint: `***[!]S[speed]`
     static readonly Regex SaveState = new(@"^\*\*\*!?[Ss]");
-    static readonly string[] FrameCheckerDirectives = { "range:", "until:", "fail:", "timeout:" };
 
     public List<TasComment> Comments { get; } = new();
     /// The file's lines.
@@ -37,8 +36,6 @@ public sealed class TasScan
     /// Its position, when it loads one.
     public float? LoadX { get; private set; }
     public float? LoadY { get; private set; }
-    /// Frame Checker directives (# range:, until:, fail:, timeout:).
-    public int FrameCheckerLines { get; private set; }
     /// The file uses Read, Repeat or Play, so its frames here may differ from playback.
     public bool HasIncludes { get; private set; }
     /// The frame the file's first savestate breakpoint (`***S`) stops at, or null when it has none.
@@ -84,7 +81,6 @@ public sealed class TasScan
     {
         string text = line.Substring(1).Trim();
         Comments.Add(new TasComment(TotalFrames, path, number, text));
-        if (Array.Exists(FrameCheckerDirectives, d => text.StartsWith(d, StringComparison.OrdinalIgnoreCase))) FrameCheckerLines++;
         // a label is '#' right before a letter, as in CelesteTAS
         var room = line.Length >= 2 && char.IsLetter(line[1]) ? RoomLabel.Match(text) : Match.Empty;
         if (room.Success && !Rooms.Contains(room.Groups[1].Value.Trim())) Rooms.Add(room.Groups[1].Value.Trim());
@@ -110,10 +106,12 @@ public sealed class TasScan
         if (!load.Success) return;
         LoadArea = TasArgs.Unquote(args[1]);
         LoadSide = load.Groups[1].Value.ToLowerInvariant() switch { "hard" => 1, "rmx2" => 2, _ => 0 };
-        // a room may be written as its label, lvl_<room>
-        if (args.Count == 3) LoadRoom = TasArgs.Unquote(args[2]) is var room && room.StartsWith("lvl_") ? room.Substring(4) : TasArgs.Unquote(args[2]);
+        if (args.Count == 3) LoadRoom = RoomName(TasArgs.Unquote(args[2]));
         else if (args.Count >= 4 && Number(args[2], out float x) && Number(args[3], out float y)) (LoadX, LoadY) = (x, y);
     }
+
+    /// A room written by its name or its label, lvl_<name>.
+    public static string RoomName(string room) => room.StartsWith("lvl_") ? room.Substring(4) : room;
 
     static bool Number(string text, out float value) =>
         float.TryParse(TasArgs.Unquote(text), NumberStyles.Float, CultureInfo.InvariantCulture, out value);

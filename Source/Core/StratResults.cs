@@ -107,10 +107,8 @@ public sealed class StratResults
     {
         if (strat.LoadArea is not string area) return null;
         if (run.AreaSid.Length > 0 && !SameChapter(area, run.AreaSid)) return $"it's for {run.AreaSid}, the strat loads {area}";
-        return run.AreaMode == strat.LoadSide ? null : $"it's for side {Side(run.AreaMode)}, the strat is on side {Side(strat.LoadSide)}";
+        return run.AreaMode == strat.LoadSide ? null : $"it's for side {JournalEntry.SideLetter(run.AreaMode)}, the strat is on side {JournalEntry.SideLetter(strat.LoadSide)}";
     }
-
-    static char Side(int side) => "ABC"[Math.Clamp(side, 0, 2)];
 
     // a console load names its chapter by its SID or its ID; other maps' IDs aren't known here
     static bool SameChapter(string area, string sid)

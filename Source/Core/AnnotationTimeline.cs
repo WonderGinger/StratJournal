@@ -164,11 +164,11 @@ public sealed class AnnotationTimeline
             int frames = Math.Max(FrameCheckerLines.Frames(target), CheckKind.MinFrames);
             // a range's check goes beside where its values end (Frame Checker's boxes), from the
             // results; any other, or one without results, at the bottom
-            FrameWindow window = null;
+            List<(int Value, float X, float Y)> ends = null;
             if (directives.Any(d => d.Item1 == "range"))
             {
                 if (results?.Invoke(key.File) is not { } run) rangeWithoutResults = true;
-                else if ((window = Window(run, fileLines(key.File), key.Line, out string problem)) == null)
+                else if ((ends = Ends(run, fileLines(key.File), key.Line, out string problem)) == null)
                     errors.Add(new AnnotationError(check.Comment.File, check.Comment.Line, problem));
             }
             // the line's frames (at least MinFrames), unless the check says otherwise
@@ -176,7 +176,7 @@ public sealed class AnnotationTimeline
             {
                 Kind = check.Reading.Kind, File = first.File, Line = first.Line, Anchor = first.Frame,
                 Duration = check.Reading.Duration ?? Duration.For(frames), Lead = check.Reading.Lead,
-                Place = AnnotationPlace.Bottom, Side = check.Reading.Side, Window = window,
+                Place = AnnotationPlace.Bottom, Side = check.Reading.Side, Ends = ends,
                 CheckedFrames = FrameCheckerLines.Frames(target), Text = check.Reading.Text,
             };
             string timingError = Resolve(a, marks, sections, totalFrames, lineLength);
@@ -189,15 +189,15 @@ public sealed class AnnotationTimeline
             { RangeWithoutResults = rangeWithoutResults, Pauses = pauses.OrderBy(p => p.Frame).ToList() };
     }
 
-    // the window of the range on input line `line`, with the strat's own values from its lines
-    static FrameWindow Window(FrameCheckerRun run, IReadOnlyList<string> lines, int line, out string problem)
+    // where the values of the range on input line `line` end it, with the strat's own values before it
+    static List<(int Value, float X, float Y)> Ends(FrameCheckerRun run, IReadOnlyList<string> lines, int line, out string problem)
     {
         var ranges = FrameCheckerRun.RangesIn(lines);
         problem = null;
         var targets = ranges.Select(r => FrameCheckerLines.Target(lines, r.Line)).ToList();
         int index = targets.FindIndex(t => t?.Line == line);
         if (index < 0) { problem = Mistakes.NoFrameCheckerLine(); return null; }
-        return FrameWindow.Of(run, index, targets.Select(t => t is { } x ? FrameCheckerLines.Frames(x.Text) : 0).ToList());
+        return run.Ends(targets.Select(t => t is { } x ? FrameCheckerLines.Frames(x.Text) : 0).ToList(), index);
     }
 
     /// The name of the section a frame is in, or null before the first.

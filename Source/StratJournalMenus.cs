@@ -78,7 +78,7 @@ public static class StratJournalMenus
             string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
             remove = Button($"{Dialog.Clean(DialogIds.RemoveFolderId)}: {(name.Length > 0 ? name : folder)}", () =>
             {
-                Settings.Folders.RemoveAll(f => JournalSources.SameFolder(f, folder));
+                Settings.Folders.RemoveAll(f => JournalSources.SamePath(f, folder));
                 options.Remove(remove);
                 folders.Remove(remove);
                 if (folders.Count == 0 && authorMode != null) { options.Remove(authorMode); authorMode = null; }
@@ -100,7 +100,7 @@ public static class StratJournalMenus
         {
             string folder = JournalSources.PastedFolder(TextInput.GetClipboardText());
             string problem = folder == null || !Directory.Exists(folder) ? Dialog.Clean(DialogIds.NotAFolderId)
-                : Settings.Folders.Exists(f => !string.IsNullOrWhiteSpace(f) && JournalSources.SameFolder(f, folder)) ? Dialog.Clean(DialogIds.FolderListedId)
+                : Settings.Folders.Exists(f => !string.IsNullOrWhiteSpace(f) && JournalSources.SamePath(f, folder)) ? Dialog.Clean(DialogIds.FolderListedId)
                 : null;
             status.Title = problem ?? "";
             status.FadeVisible = problem != null;
@@ -186,7 +186,7 @@ public static class StratJournalMenus
         if (nearby.Checkpoint.Count > 0) Group($"{Dialog.Clean(DialogIds.ThisCheckpointId)} ({checkpoint})", nearby.Checkpoint);
         if (nearby.Chapter.Count > 0) Group(chapter, nearby.Chapter);
         if (nearby.Room.Count + nearby.Checkpoint.Count + nearby.Chapter.Count == 0)
-            page.Add(new TextMenu.SubHeader($"No strats for {chapter}. Someone should get on that", false));
+            page.Add(new TextMenu.SubHeader(StratText.Words(DialogIds.NoStratsHereId, chapter), false));
 
         int first = page.Items.FindIndex(i => i.Hoverable && !i.Disabled && i != open);
         page.Selection = first >= 0 ? first : page.Items.FindIndex(i => i.Hoverable && !i.Disabled);
@@ -233,11 +233,7 @@ public static class StratJournalMenus
     {
         string rooms = entry.Rooms.Count == 0 ? "" : ": " + string.Join(", ", entry.Rooms.Take(RoomsShown)) + (entry.Rooms.Count > RoomsShown ? ", ..." : "");
         yield return entry.ChapterSide + rooms;
-        if (entry.Checkpoint.Length > 0) yield return "Checkpoint: " + entry.Checkpoint;
-        if (entry.Category.Length > 0) yield return "Category: " + entry.Category;
-        if (entry.Credits.Count > 0) yield return "By " + string.Join(", ", entry.Credits);
-        if (entry.Date.Length > 0) yield return entry.Date;
-        if (entry.Tags.Count > 0) yield return "Tags: " + string.Join(", ", entry.Tags);
-        foreach (string line in entry.Note.Split('\n').Where(l => l.Length > 0)) yield return line;
+        if (entry.Checkpoint.Length > 0) yield return StratText.Words(DialogIds.CheckpointId, entry.Checkpoint);
+        foreach (string line in StratText.About(entry)) yield return line;
     }
 }

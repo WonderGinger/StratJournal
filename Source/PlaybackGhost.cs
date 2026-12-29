@@ -94,7 +94,7 @@ public sealed class PlaybackGhost : Entity
 
     public PlaybackGhost()
     {
-        Tag = Tags.Global | Tags.PauseUpdate | Tags.FrozenUpdate | Tags.TransitionUpdate;
+        Tag = AnnotationLayers.OnEveryFrame;
         Depth = Depths.Player - 1;
     }
 

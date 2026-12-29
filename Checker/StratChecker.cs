@@ -69,12 +69,12 @@ public static class StratChecker
         }
         if (entry.Area == null) { yield return "no console load line, so it can't be watched"; yield break; }
         if (game.Find(entry.Area) is not { } chapter) { yield return $"console load {entry.Area}: not one of the base game's chapters"; yield break; }
-        if (entry.Side >= chapter.Sides.Count) { yield return $"{chapter.Sid} has no {"ABC"[entry.Side]}-side"; yield break; }
+        if (entry.Side >= chapter.Sides.Count) { yield return $"{chapter.Sid} has no {JournalEntry.SideLetter(entry.Side)}-side"; yield break; }
 
         var side = chapter.Sides[entry.Side];
         if (entry.Checkpoint.Length > 0 && !side.Checkpoints.Contains(entry.Checkpoint))
             yield return $"no checkpoint \"{entry.Checkpoint}\" there: it's one of {string.Join(", ", side.Checkpoints)}";
         foreach (string room in new[] { entry.StratRoom, entry.Room }.Where(r => r != null).Distinct())
-            if (!side.Rooms.Contains(room)) yield return $"no room \"{room}\" in {chapter.Sid} {"ABC"[entry.Side]}";
+            if (!side.Rooms.Contains(room)) yield return $"no room \"{room}\" in {chapter.Sid} {JournalEntry.SideLetter(entry.Side)}";
     }
 }

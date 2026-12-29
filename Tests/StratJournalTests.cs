@@ -176,8 +176,8 @@ public class StratJournalTests
         Assert.Null(JournalSources.PastedFolder(null));
         Assert.Null(JournalSources.PastedFolder("\"\""));
         Assert.Null(JournalSources.PastedFolder("C:\\a\nC:\\b"));
-        Assert.True(JournalSources.SameFolder(@"C:\Strats\", @"c:\strats"));
-        Assert.False(JournalSources.SameFolder(@"C:\Strats", @"C:\Strats2"));
+        Assert.True(JournalSources.SamePath(@"C:\Strats\", @"c:\strats"));
+        Assert.False(JournalSources.SamePath(@"C:\Strats", @"C:\Strats2"));
     }
 
     [Fact]
@@ -393,7 +393,7 @@ public class StratJournalTests
     }
 
     [Fact]
-    public void ScanReadsLabelsRoomsStartAndFrameCheckerLines()
+    public void ScanReadsRoomLabelsAndTheStart()
     {
         var scan = TasScan.Read("s.tas",
             "console hard 7 10512.69 -7400 75.8 0\n#lvl_a-00\n   10\n#Approach\n# range: 10..14\n   12,R\n## range: 1..2\n" +
@@ -403,7 +403,6 @@ public class StratJournalTests
         Assert.Equal((10512.69f, -7400f), (scan.LoadX.Value, scan.LoadY.Value));
         // only room labels count: '#lvl_' right after the '#'
         Assert.Equal(new[] { "a-00", "a-01" }, scan.Rooms);
-        Assert.Equal(2, scan.FrameCheckerLines);
     }
 
     [Fact]
@@ -453,7 +452,6 @@ public class StratJournalTests
         Assert.Equal("Works with 2 dashes", e.Note);
         Assert.Equal(("1", "1"), (e.Area, e.Room));
         Assert.True(e.LoadsLevel);
-        Assert.Equal(1, e.Annotations);
         var error = Assert.Single(e.Errors);
         Assert.Equal("line 6: " + Mistakes.UnknownKind("Tex", AllKinds), error);
     }
@@ -478,7 +476,6 @@ public class StratJournalTests
     {
         var e = JournalIndex.Parse("Read, setup, Start\n#@ Text, x, for=line\n#@ Text, y", "s.tas");
         Assert.Empty(e.Errors);
-        Assert.Equal(2, e.Annotations);
     }
 
     [Fact]
@@ -569,8 +566,6 @@ public class StratJournalTests
         Assert.Equal(new[] { b }, Find(new JournalQuery { Text = "DOOR" }));
         Assert.Empty(Find(new JournalQuery { Text = "yudrop door" }));
         Assert.Equal(new[] { a }, Find(new JournalQuery { Chapter = "The Summit A" }));
-        Assert.Equal(new[] { a }, Find(new JournalQuery { Checkpoint = "1500 m" }));
-        Assert.Equal(new[] { a }, Find(new JournalQuery { Room = "a-01" }));
         Assert.Equal(new[] { a }, Find(new JournalQuery { Category = "any%" }));
         Assert.Equal(new[] { a }, Find(new JournalQuery { Text = "TECH" }));
         Assert.Equal(new[] { b }, Find(new JournalQuery { Text = "author" }));
@@ -673,7 +668,7 @@ public class StratJournalTests
             Strat("#@ Strat"),
             Strat("#@ Strat\n#@ Tags, blockless"),
             Strat("#@ Strat\n#@ Tags, blockless"),
-        });
+        }, n => $"Unnamed strat {n}");
         Assert.Equal(new[] { "Yudrop", "Any%, cycle", "a, b", "Unnamed strat 4", "blockless (1)", "blockless (2)" }, labels);
     }
 
@@ -703,8 +698,6 @@ public class StratJournalTests
         nearby = JournalSearch.Nearby(all, "Celeste/7-Summit", 0, "a-01", null);
         Assert.Empty(nearby.Checkpoint);
         Assert.Equal(new[] { inCheckpoint, inChapter, noCheckpoint }, nearby.Chapter);
-        Assert.True(JournalSearch.InRoom(otherSide, "Celeste/7-Summit", 1, "a-01"));
-        Assert.False(JournalSearch.InRoom(otherSide, "Celeste/7-Summit", 0, "a-01"));
     }
 
     [Fact]
@@ -944,7 +937,7 @@ public class StratJournalTests
         Assert.Null(error);
         Assert.Equal(("Celeste/4-GoldenRidge", 0, 1, 2), (run.AreaSid, run.AreaMode, run.Columns, run.Trials.Count));
         Assert.Equal(new[] { (13, 14, "R,Z") }, run.Ranges());
-        Assert.Equal(new TrialBlock(1, 0, 13, 14, 14, "R,Z", 8300.5f, -3460, 90, 0, 0, 84), run.Blocks[2]);
+        Assert.Equal(new TrialBlock(1, 0, 13, 14, 14, "R,Z", 8300.5f, -3460), run.Trials[1].Ends[0]);
 
         var ranges = FrameCheckerRun.RangesIn(Strat);
         Assert.Equal(new[] { new TasRange(13, 14, "R,Z", 5) }, ranges);
@@ -974,8 +967,6 @@ public class StratJournalTests
             File.WriteAllText(csv, Export(13, 14, "R,Z", 13, 14));
             var entries = JournalCache.Refresh(new[] { (root, "") }, new(), out _, out _);
             var e = Assert.Single(entries);
-            Assert.Equal(csv, e.Results);
-            Assert.Equal(2, e.ResultsTrials);
             Assert.DoesNotContain(e.Errors, x => x.Contains("experiment.csv"));
 
             // a new experiment.csv is noticed without the strat changing, and one that doesn't fit says why
@@ -983,7 +974,6 @@ public class StratJournalTests
             File.WriteAllText(csv, Export(10, 12, "R", 11));
             var again = JournalCache.Refresh(new[] { (root, "") }, cache, out bool changed, out _);
             Assert.True(changed);
-            Assert.Null(again[0].Results);
             Assert.Contains("experiment.csv doesn't fit: range 1 is 10..12 there, 13..14 in the strat", again[0].Errors);
 
             // one strat per folder: with two, the csv belongs to neither
@@ -1133,14 +1123,13 @@ public class StratJournalTests
             File.WriteAllText(Path.Combine(folder, "experiment.csv"), Export(13, 14, "R,Z", 13, 14));
             File.WriteAllText(durations, "TrialID,6,10\n0,13,17\n1,14,16\n");
             var entries = JournalCache.Refresh(new[] { (root, "") }, new(), out _, out _);
-            Assert.Equal(durations, Assert.Single(entries).Durations);
+            Assert.Empty(Assert.Single(entries).Errors);
 
             // a changed durations file is noticed without the strat changing, and one that doesn't fit is a mistake
             var cache = entries.ToDictionary(x => x.Path, StringComparer.OrdinalIgnoreCase);
             File.WriteAllText(durations, "TrialID,6,9\n0,13,17\n1,14,16\n");
             var again = JournalCache.Refresh(new[] { (root, "") }, cache, out bool changed, out _);
             Assert.True(changed);
-            Assert.Null(again[0].Durations);
             Assert.Contains(again[0].Errors, e => e.StartsWith("experiment_durations.csv doesn't fit: its lines (6, 9)"));
 
             // open in another program, it's a mistake of a strat that's still read, and read again later
@@ -1153,10 +1142,9 @@ public class StratJournalTests
                 inUse = Assert.Throws<IOException>(() => File.ReadAllText(durations)).Message;
             }
             Assert.Null(again[0].ReadError);
-            Assert.Null(again[0].Durations);
             Assert.Contains(Mistakes.ResultsUnreadable(inUse), again[0].Errors);
             cache = again.ToDictionary(x => x.Path, StringComparer.OrdinalIgnoreCase);
-            Assert.Equal(durations, JournalCache.Refresh(new[] { (root, "") }, cache, out _, out _)[0].Durations);
+            Assert.Empty(JournalCache.Refresh(new[] { (root, "") }, cache, out _, out _)[0].Errors);
         }
         finally
         {
@@ -1232,7 +1220,7 @@ public class StratJournalTests
     }
 
     [Fact]
-    public void WindowsShowWhereEachValueEndsAndWhichWork()
+    public void ChecksShowWhereEachValueEnds()
     {
         // the strat plays 13 and 1; 14 only worked with 2, and 3 was never written
         var t = WindowTimeline(TwoRangeExport((13, 1), (14, 2), (13, 2)), WindowStrat);
@@ -1240,14 +1228,10 @@ public class StratJournalTests
         Assert.False(t.RangeWithoutResults);
         var (rz, rd) = (t.Annotations[0], t.Annotations[1]);
         Assert.Equal("jump", rz.Text);
-        Assert.Equal((13, 14, 13), (rz.Window.Start, rz.Window.End, rz.Window.Own));
-        Assert.Equal(new[] { WindowState.Works, WindowState.WithOtherInputs }, rz.Window.States);
         Assert.Equal("2f window", rd.Text);
-        Assert.Equal(new[] { WindowState.Works, WindowState.Works, WindowState.NotInResults }, rd.Window.States);
-        Assert.Equal("1-2", rd.Window.Works());
         // where each value ends its line, with the strat's values before it
-        Assert.Equal(new (float, float)?[] { (8229, -3463), (8230, -3463) }, rz.Window.Ends);
-        Assert.Equal(new (float, float)?[] { (8354, -3415), (8355, -3415), null }, rd.Window.Ends);
+        Assert.Equal(new[] { (13, 8229f, -3463f), (14, 8230f, -3463f) }, rz.Ends);
+        Assert.Equal(new[] { (1, 8354f, -3415f), (2, 8355f, -3415f) }, rd.Ends);
         Assert.Equal((37, 67), (rz.Start, rz.End));
 
         // without results: at the bottom, and the journal is told
@@ -1255,12 +1239,12 @@ public class StratJournalTests
         Assert.Empty(bare.Errors);
         Assert.True(bare.RangeWithoutResults);
         Assert.Equal("jump", bare.Annotations[0].Text);
-        Assert.Null(bare.Annotations[0].Window);
+        Assert.Null(bare.Annotations[0].Ends);
 
         // as with results that don't fit; a check with no range needs none
         var other = WindowTimeline(Export(13, 14, "R,Z", 13), WindowStrat);
         Assert.Empty(other.Errors);
-        Assert.Null(other.Annotations[0].Window);
+        Assert.Null(other.Annotations[0].Ends);
         var untilOnly = WindowTimeline(null, "#@ Check, x", "# until: WallR", "   5,R");
         Assert.Empty(untilOnly.Errors);
         Assert.False(untilOnly.RangeWithoutResults);
@@ -1268,7 +1252,7 @@ public class StratJournalTests
 
     // everything a strat's timeline shows, for comparing two
     static List<string> Shown(AnnotationTimeline t) => t.Annotations
-        .Select(a => $"{a.Kind.GetType().Name} {a.File}:{a.Line} {a.Start}-{a.End} at {a.Anchor} checks {a.CheckedFrames} own {a.Window?.Own} \"{a.Text}\"")
+        .Select(a => $"{a.Kind.GetType().Name} {a.File}:{a.Line} {a.Start}-{a.End} at {a.Anchor} checks {a.CheckedFrames} ends {(a.Ends == null ? 0 : a.Ends.Count)} \"{a.Text}\"")
         .Concat(t.Errors.Select(e => $"{e.File} {e}")).Concat(t.Sections.Select(x => x.ToString())).Concat(t.Pauses.Select(x => x.ToString()))
         .Append($"{t.TotalFrames} frames").ToList();
 
@@ -1348,9 +1332,9 @@ public class StratJournalTests
         Assert.False(t.RangeWithoutResults);
         var (rz, rd) = (t.Annotations[0], t.Annotations[1]);
         Assert.Equal(("x", LabelSide.Left), (rz.Text, rz.Side));
-        Assert.Equal(new (float, float)?[] { (8229, -3463), (8230, -3463) }, rz.Window.Ends);
+        Assert.Equal(new[] { (13, 8229f, -3463f), (14, 8230f, -3463f) }, rz.Ends);
         Assert.Equal(("then down", LabelSide.Below), (rd.Text, rd.Side));
-        Assert.NotNull(rd.Window);
+        Assert.NotNull(rd.Ends);
 
         Assert.Equal(LabelSide.Above, WindowTimeline(null, "# @Check, x", "# range: 1..2", "   2,R").Annotations.Single().Side);
         Assert.Equal(Mistakes.WrongValue("side", "up", "above, below, left, right"), WindowTimeline(null, "# @Check, x, side=up", "# range: 1..2", "   2,R").Errors.Single().Message);
@@ -1389,7 +1373,6 @@ public class StratJournalTests
             File.WriteAllText(Path.Combine(folder, "experiment.csv"), TwoRangeExport((13, 1)));
             var e = JournalIndex.Read(strat, "");
             Assert.Empty(e.Errors);
-            Assert.NotNull(e.Results);
         }
         finally
         {

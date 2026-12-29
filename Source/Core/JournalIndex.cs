@@ -54,22 +54,13 @@ public sealed class JournalEntry
     public List<string> Rooms { get; set; } = new();
     /// Its `# @Section` lines.
     public List<Section> Sections { get; set; } = new();
-    public int Annotations { get; set; }
-    public int FrameCheckerLines { get; set; }
     /// Mistakes in its annotations, "line N: …".
     public List<string> Errors { get; set; } = new();
     /// Set when the file couldn't be read.
     public string ReadError { get; set; }
 
-    // the Frame Checker export published with the strat: experiment.csv beside it
-    /// Its path, when it's there and fits the strat.
-    public string Results { get; set; }
-    public int ResultsTrials { get; set; }
     /// The stamp of the results it was read with (StratResults), to notice new ones.
     public long ResultsStamp { get; set; }
-    /// The path of experiment_durations.csv beside it, when it fits the strat and its results: its
-    /// trials can be watched as variations.
-    public string Durations { get; set; }
 
     // worked out in the game: the chapter as installed
     public string AreaSid { get; set; }
@@ -83,7 +74,8 @@ public sealed class JournalEntry
     /// Whether a `# @Check` on a `# range:` line needs the Frame Checker results; set while reading the file.
     [JsonIgnore] public bool WantsResults { get; set; }
     /// The chapter and side, e.g. "The Summit A", or null when the chapter isn't installed.
-    [JsonIgnore] public string ChapterSide => Chapter == null ? null : $"{Chapter} {"ABC"[Math.Clamp(Side, 0, 2)]}";
+    public static char SideLetter(int side) => "ABC"[Math.Clamp(side, 0, 2)];
+    [JsonIgnore] public string ChapterSide => Chapter == null ? null : $"{Chapter} {SideLetter(Side)}";
 }
 
 /// Every strat in a journal folder: .tas files in it and its sub-folders, except in folders whose
@@ -129,11 +121,8 @@ public static class JournalIndex
             var scan = TasScan.Read(path, text);
             var entry = Parse(scan, path, folder);
             var results = StratResults.Beside(path);
-            var fit = results.For(scan);
             entry.ResultsStamp = results.Stamp;
-            if (fit.Problem != null) entry.Errors.Add(fit.Problem);
-            if (fit.Run != null) (entry.Results, entry.ResultsTrials) = (results.Path, fit.Run.Trials.Count);
-            if (fit.Durations != null) entry.Durations = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path) ?? "", FrameCheckerDurations.FileName);
+            if (results.For(scan).Problem is { } problem) entry.Errors.Add(problem);
             if (entry.WantsResults && results.Stamp == 0)
                 entry.Errors.Add($"a # @Check on a # range: line is placed by the Frame Checker results: put the export ({StratResults.FileName}) beside the strat");
             entry.Size = info.Length;
@@ -164,7 +153,6 @@ public static class JournalIndex
         {
             Path = path, Folder = folder,
             Area = scan.LoadArea, Side = scan.LoadSide, Room = scan.LoadRoom, StartX = scan.LoadX, StartY = scan.LoadY,
-            FrameCheckerLines = scan.FrameCheckerLines,
         };
         if (scan.LoadRoom != null) entry.Rooms.Add(scan.LoadRoom);
         entry.Rooms.AddRange(scan.Rooms.Where(r => r != scan.LoadRoom));
@@ -200,7 +188,7 @@ public static class JournalIndex
                     entry.Date = value;
                     break;
                 case StratField.Room:
-                    room = value.StartsWith("lvl_") ? value.Substring(4) : value;
+                    room = TasScan.RoomName(value);
                     break;
             }
         }
@@ -214,7 +202,6 @@ public static class JournalIndex
         // with Read or Repeat the frames here are incomplete: check only what doesn't depend on them
         var timeline = AnnotationTimeline.Build(scan.HasIncludes
             ? scan.Parse with { Frames = int.MaxValue, LineLength = f => Math.Max(1, scan.LineLength(f)) } : scan.Parse);
-        entry.Annotations = timeline.Annotations.Count;
         entry.WantsResults = timeline.RangeWithoutResults;
         entry.Sections.AddRange(timeline.Sections);
         entry.Errors.AddRange(timeline.Errors.Select(e => $"line {e.Line}: {e.Message}"));

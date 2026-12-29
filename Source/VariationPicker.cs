@@ -65,7 +65,7 @@ public static class VariationPicker
         {
             int length = ranges[range].End - ranges[range].Start + 1;
             foreach (var (value, x, y) in run.Ends(playing, range))
-                targets.Add(new Target(range, value, x, y, value == playing[range], $"frame {value - ranges[range].Start + 1} of {length}"));
+                targets.Add(new Target(range, value, x, y, value == playing[range], StratText.Words(DialogIds.FrameOfId, value - ranges[range].Start + 1, length)));
         }
     }
 
@@ -83,7 +83,7 @@ public static class VariationPicker
     {
         public Layer()
         {
-            Tag = Tags.HUD | Tags.Global | Tags.PauseUpdate | Tags.FrozenUpdate | Tags.TransitionUpdate;
+            Tag = Tags.HUD | AnnotationLayers.OnEveryFrame;
         }
 
         public override void Render()

@@ -44,9 +44,8 @@ static class Checks
     // one with everything the controls act on, and room between
     static bool HasEverything(JournalEntry strat)
     {
-        if (strat.Durations == null) return false;
         Read(strat);
-        return Seeking.CanSeek(scan) && start > 5 && save > start + 40 && pause > save + 20 && SpeedLines().Any() && end > calm + 60;
+        return StratResults.Beside(strat.Path).For(scan).Durations != null && Seeking.CanSeek(scan) && start > 5 && save > start + 40 && pause > save + 20 && SpeedLines().Any() && end > calm + 60;
     }
 
     public static IEnumerator All()

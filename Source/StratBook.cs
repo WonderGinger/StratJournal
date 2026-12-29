@@ -285,7 +285,7 @@ public class OuiStratJournal : Oui
                 string place = checkpoint.Checkpoint.Length > 0 ? $"{chapter.Chapter} · {checkpoint.Checkpoint}" : chapter.Chapter;
                 foreach (var r in checkpoint.Rooms)
                 {
-                    string count = r.Strats.Count == 1 ? "1 strat" : $"{r.Strats.Count} strats";
+                    string count = r.Strats.Count == 1 ? Dialog.Clean(DialogIds.OneStratId) : StratText.Words(DialogIds.StratCountId, r.Strats.Count);
                     rows.Add(new Row(RowKind.Room, r.Room, count, r, place));
                 }
             }
@@ -309,7 +309,7 @@ public class OuiStratJournal : Oui
         {
             EnsureVisible(row);
             (roomPlace, roomTitle) = (r.Place, r.Text);
-            labels = JournalRooms.Labels(room.Strats);
+            labels = JournalRooms.Labels(room.Strats, n => StratText.Words(DialogIds.UnnamedStratId, n));
             for (int i = 0; i < labels.Count; i++)
                 if (room.Strats[i].Local) labels[i] += $" ({Dialog.Clean(DialogIds.LocalId)})";
         }
@@ -343,23 +343,11 @@ public class OuiStratJournal : Oui
         SetPreview(PreviewFile(Path.GetDirectoryName(e.Path) ?? ""));
         if (e.Named) stratTitle = e.Name;
         if (e.Local) lines.Add(Dialog.Clean(DialogIds.LocalNoteId));
-        foreach (string about in About(e))
+        foreach (string about in StratText.About(e))
             lines.AddRange(ActiveFont.FontSize.AutoNewline(about, (int)(PaneWidth / 0.5f)).Split('\n'));
         // a CelesteTAS this version can't play with: the reason in place of Watch
         if (!TasBridge.Works) { lines.AddRange(ActiveFont.FontSize.AutoNewline(Dialog.Clean(DialogIds.TasUnsupportedId), (int)(PaneWidth / 0.5f)).Split('\n')); return; }
         watch = Dialog.Clean(DialogIds.JournalWatchId);
-    }
-
-    /// What a strat is, for someone learning it.
-    static IEnumerable<string> About(JournalEntry e)
-    {
-        var categories = JournalSearch.Categories(e).ToList();
-        if (categories.Count > 0) yield return string.Join(", ", categories);
-        if (e.Tags.Count > 0) yield return "Tags: " + string.Join(", ", e.Tags);
-        if (e.Credits.Count > 0) yield return "By " + string.Join(", ", e.Credits);
-        if (e.Date.Length > 0) yield return e.Date;
-        foreach (string line in e.Note.Split('\n'))
-            if (line.Length > 0) yield return line;
     }
 
     // the first of these beside a strat is its preview
@@ -703,8 +691,7 @@ public class OuiStratJournal : Oui
 
         if (rows.Count == 0)
         {
-            string empty = all.Count > 0 ? "No strat results"
-                : StratFetch.Busy ? Dialog.Clean(DialogIds.FetchingId) : "No strats: fetch using the Mod Options menu";
+            string empty = Dialog.Clean(all.Count > 0 ? DialogIds.NoResultsId : StratFetch.Busy ? DialogIds.FetchingId : DialogIds.NoStratsId);
             ActiveFont.Draw(empty, page + new Vector2(LeftX + 20f, ListY + RowHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * 0.55f, Faint);
             return;
         }

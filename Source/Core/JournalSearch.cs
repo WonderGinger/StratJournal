@@ -13,16 +13,11 @@ public sealed class JournalQuery
     public string Text { get; set; } = "";
     /// A chapter and side as JournalEntry.ChapterSide gives them ("The Summit A").
     public string Chapter { get; set; }
-    public string Checkpoint { get; set; }
-    public string Room { get; set; }
     public string Category { get; set; }
 
     public bool Matches(JournalEntry e)
     {
         if (Chapter != null && e.ChapterSide != Chapter) return false;
-        if (Checkpoint != null && !Same(e.Checkpoint, Checkpoint)) return false;
-        // room names are case-sensitive in Celeste
-        if (Room != null && !e.Rooms.Contains(Room)) return false;
         if (Category != null && !JournalSearch.Categories(e).Any(c => Same(c, Category))) return false;
 
         var words = Text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
@@ -63,11 +58,6 @@ public static class JournalSearch
         e.Category.Split(',').Select(c => c.Trim()).Where(c => c.Length > 0);
 
     public static bool InChapter(JournalEntry e, string areaSid, int side) => e.AreaSid == areaSid && e.Side == side;
-
-    /// Whether a strat starts in or passes through a room (by its console load, room labels and
-    /// start position).
-    public static bool InRoom(JournalEntry e, string areaSid, int side, string room) =>
-        InChapter(e, areaSid, side) && e.Rooms.Contains(room);
 
     /// A chapter side's strats, nearest first: in the room, then in the room's checkpoint (null
     /// when it isn't known), then the rest of the chapter. Each strat is in one list.

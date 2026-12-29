@@ -74,15 +74,13 @@ public sealed class PlaybackFile
         var comments = new List<TasComment>(parse.Comments.Count);
         foreach (var c in parse.Comments)
         {
-            if (!Same(c.File, path)) comments.Add(c);
+            if (!JournalSources.SamePath(c.File, path)) comments.Add(c);
             else if (StratLine(c.Line) is > 0 and var line) comments.Add(c with { File = Strat, Line = line });
         }
         return new TasParse(comments, parse.Frames,
             frame => frame == cut.Frame ? cut.Frames : parse.LineLength(frame),
-            file => Same(file, Strat) ? Scan.Lines : parse.FileLines(file));
+            file => JournalSources.SamePath(file, Strat) ? Scan.Lines : parse.FileLines(file));
     }
-
-    static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// The playback file at `path` for a strat, from its scan (or a variation's).
     public static PlaybackFile Build(string strat, TasScan scan, string path, PlaybackPlan plan)

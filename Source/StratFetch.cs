@@ -108,7 +108,7 @@ public static class StratFetch
             StratJournalModule.Instance.SaveSettings();
             StratJournalManager.Reload();
             return changes.Any
-                ? $"{Dialog.Clean(DialogIds.FetchedId)} {changes.Added} new, {changes.Updated} updated, {changes.Removed} removed"
+                ? StratText.Words(DialogIds.FetchedId, changes.Added, changes.Updated, changes.Removed)
                 : Dialog.Clean(DialogIds.FetchUpToDateId);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

@@ -20,11 +20,13 @@ public sealed class PlaybackBar : Entity
     float alpha;
     // text rebuilt only when what it shows changes
     string language, playing, paused, seeking, frameLabel, speed, authorTiming, playPause, restart, stop, playFromHere;
-    readonly CachedNumber frameText = new(), dragText = new(), backText = new();
+    readonly CachedText<(int Played, int Total)> frameText = new(at => $"{at.Played} / {at.Total}");
+    readonly CachedText<int> dragText = new(frame => frame.ToString()), backText = new(frames => $"-{frames}");
+    readonly CachedText<float> speedText = new(speed => Array.IndexOf(Speeds, speed) is >= 0 and var index ? Viewing.SpeedNames[index] : AnnotationLayers.Speed(speed));
 
     public PlaybackBar()
     {
-        Tag = Tags.HUD | Tags.Global | Tags.PauseUpdate | Tags.FrozenUpdate | Tags.TransitionUpdate;
+        Tag = Tags.HUD | AnnotationLayers.OnEveryFrame;
         PlaybackControls.Track = new Rectangle((int)TrackLeft, (int)TrackY, (int)(TrackRight - TrackLeft), (int)TrackHeight);
     }
 
@@ -68,13 +70,13 @@ public sealed class PlaybackBar : Entity
             ActiveFont.Draw(dragText.Of(PlaybackControls.DragFrame), new Vector2(x, TrackY - 18f), new Vector2(0.5f, 1f), Vector2.One * TextScale, Color.White * alpha);
         }
         if (PlaybackControls.StepBackPending > 0)
-            ActiveFont.Draw(backText.Of(-PlaybackControls.StepBackPending), new Vector2(X(played), TrackY - 18f), new Vector2(0.5f, 1f), Vector2.One * TextScale, Faint * alpha);
+            ActiveFont.Draw(backText.Of(PlaybackControls.StepBackPending), new Vector2(X(played), TrackY - 18f), new Vector2(0.5f, 1f), Vector2.One * TextScale, Faint * alpha);
 
         // left: the state and speed; right: the frame
         string state = viewing.SeekingTo != null ? seeking : viewing.Playing ? playing : paused;
         ActiveFont.Draw(state, new Vector2(40f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Color.White * alpha);
         ActiveFont.Draw(SpeedText(viewing), new Vector2(40f + 130f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Faint * alpha);
-        ActiveFont.Draw(frameText.Of(played, total), new Vector2(TrackRight + 30f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Faint * alpha);
+        ActiveFont.Draw(frameText.Of((played, total)), new Vector2(TrackRight + 30f, TrackY + TrackHeight / 2f), new Vector2(0f, 0.5f), Vector2.One * TextScale, Faint * alpha);
 
         AuthorTiming(viewing);
         Hints();
@@ -96,19 +98,12 @@ public sealed class PlaybackBar : Entity
         ActiveFont.Draw(authorTiming, new Vector2(x + box + 10f, HintY), new Vector2(0f, 0.5f), Vector2.One * HintScale, (hover ? Color.White : Faint) * alpha);
     }
 
-    float shownSpeed = -1f;
-    string speedText = "";
-
     // the speed playing: the viewer's, or the author's `# @Speed` in force (none while fast-forwarding)
     string SpeedText(Viewing viewing)
     {
         if (!viewing.AuthorTiming) return Viewing.SpeedNames[viewing.SpeedIndex];
         if (TasBridge.FastForwarding || viewing.SeekingTo != null || !TasBridge.Playing) return "";
-        float now = TasBridge.PlaybackSpeed;
-        if (now == shownSpeed) return speedText;
-        shownSpeed = now;
-        int index = Array.IndexOf(Speeds, now);
-        return speedText = index >= 0 ? Viewing.SpeedNames[index] : now.ToString("0.##", CultureInfo.InvariantCulture) + "x";
+        return speedText.Of(TasBridge.PlaybackSpeed);
     }
 
     static readonly float[] Speeds = { 1f, 0.5f, 0.25f, 0.125f };
@@ -194,23 +189,5 @@ public sealed class PlaybackBar : Entity
         restart = Dialog.Clean(DialogIds.RestartId);
         stop = Dialog.Clean(DialogIds.StopId);
         playFromHere = Dialog.Clean(DialogIds.PlayFromHereId);
-    }
-
-    // a number's text, made again only when the number changes
-    sealed class CachedNumber
-    {
-        int a = int.MinValue, b = int.MinValue;
-        string text = "";
-
-        public string Of(int value) => Of(value, int.MinValue);
-
-        public string Of(int value, int of)
-        {
-            if (value == a && of == b) return text;
-            (a, b) = (value, of);
-            text = of == int.MinValue ? value.ToString(CultureInfo.InvariantCulture)
-                : value.ToString(CultureInfo.InvariantCulture) + " / " + of.ToString(CultureInfo.InvariantCulture);
-            return text;
-        }
     }
 }

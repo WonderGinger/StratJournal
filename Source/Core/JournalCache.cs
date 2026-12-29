@@ -12,7 +12,7 @@ namespace Celeste.Mod.StratJournal;
 /// other tools (the training dashboard) can read it too.
 public static class JournalCache
 {
-    public const int Version = 8;
+    public const int Version = 9;
 
     sealed class IndexFile
     {
@@ -47,14 +47,8 @@ public static class JournalCache
         return entries;
     }
 
-    /// Writes the index: a temp file moved over the old one.
-    public static void Save(string path, IEnumerable<JournalEntry> entries)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        string json = JsonSerializer.Serialize(new IndexFile { Version = Version, Strats = entries.ToList() }, Json);
-        File.WriteAllText(path + ".tmp", json);
-        File.Move(path + ".tmp", path, true);
-    }
+    public static void Save(string path, IEnumerable<JournalEntry> entries) =>
+        SafeFile.Write(path, JsonSerializer.Serialize(new IndexFile { Version = Version, Strats = entries.ToList() }, Json));
 
     /// Every strat in the folders, in their order: the cached entry when its file is unchanged (same
     /// size and time, or else the same content), the file read again otherwise. `changed` says

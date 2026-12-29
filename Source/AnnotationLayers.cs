@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Microsoft.Xna.Framework;
 using Monocle;
 
@@ -12,6 +13,7 @@ public static class AnnotationLayers
 {
     static readonly Color Accent = Calc.HexToColor("ffd84a");
     public static readonly Color SectionColor = Calc.HexToColor("a0c4ff"), FrameCheckerColor = Calc.HexToColor("8be9c8");
+    public static readonly int OnEveryFrame = Tags.Global | Tags.PauseUpdate | Tags.FrozenUpdate | Tags.TransitionUpdate;
     const float CaptionScale = 0.7f, LabelScale = 0.5f, Stroke = 2f;
 
     public static void AddTo(Level level)
@@ -46,7 +48,7 @@ public static class AnnotationLayers
 
         public WorldLayer()
         {
-            Tag = Tags.Global | Tags.PauseUpdate | Tags.FrozenUpdate | Tags.TransitionUpdate;
+            Tag = OnEveryFrame;
             Depth = Depths.Top;
         }
 
@@ -62,15 +64,15 @@ public static class AnnotationLayers
                         Draw.HollowRect(a.X, a.Y, a.Width, a.Height, Accent);
                         break;
                     case MarkerKind:
-                        // a dot on the spot with a stem on its side, a gap of 2 between them
                         Draw.Rect(a.X - 1, a.Y - 1, 3, 3, Accent);
-                        switch (a.Side)
+                        var stem = a.Side switch
                         {
-                            case LabelSide.Below: Draw.Rect(a.X, a.Y + 4, 1, 9, Accent); break;
-                            case LabelSide.Left: Draw.Rect(a.X - 12, a.Y, 9, 1, Accent); break;
-                            case LabelSide.Right: Draw.Rect(a.X + 4, a.Y, 9, 1, Accent); break;
-                            default: Draw.Rect(a.X, a.Y - 12, 1, 9, Accent); break;
-                        }
+                            LabelSide.Below => new Rectangle((int)a.X, (int)a.Y + 4, 1, 9),
+                            LabelSide.Left => new Rectangle((int)a.X - 12, (int)a.Y, 9, 1),
+                            LabelSide.Right => new Rectangle((int)a.X + 4, (int)a.Y, 9, 1),
+                            _ => new Rectangle((int)a.X, (int)a.Y - 12, 1, 9),
+                        };
+                        Draw.Rect(stem, Accent);
                         break;
                 }
             }
@@ -79,178 +81,157 @@ public static class AnnotationLayers
 
     sealed class HudLayer : Entity
     {
+        const float Middle = 1920 / 2f, ScreenHeight = 1080, SectionTop = 16, CaptionsTop = 60, CaptionsBottom = ScreenHeight - 60;
         static readonly List<Annotation> active = new();
+        static readonly CachedText<float> speedText = new(Speed);
+
+        float top, bottom, center;
+        // by LabelSide
+        readonly float[] besidePlayer = new float[4];
 
         public HudLayer()
         {
-            Tag = Tags.HUD | Tags.Global | Tags.PauseUpdate | Tags.FrozenUpdate | Tags.TransitionUpdate;
+            Tag = Tags.HUD | OnEveryFrame;
         }
 
         public override void Render()
         {
             if (Scene is not Level level || Showing() is not AnnotationTimeline timeline) return;
-            // the section it's in, above the captions
+            (top, bottom, center) = (CaptionsTop, CaptionsBottom, float.NaN);
+            Array.Fill(besidePlayer, float.NaN);
             if (timeline.SectionAt(TasBridge.Frame) is string section)
-                Text(section, new Vector2(960, 16), new Vector2(0.5f, 0f), LabelScale, SectionColor);
-            float top = 60;
-            // the playback speed when it isn't normal, so a slowed part reads as slowed
-            if (!TasBridge.Paused && SpeedText(TasBridge.PlaybackSpeed) is string speed)
-            {
-                Text(speed, new Vector2(960, top), new Vector2(0.5f, 0f), CaptionScale, Color.White);
-                top += ActiveFont.LineHeight * CaptionScale;
-            }
-            if (StratJournalManager.Viewing is { Pausing: Pause pause } viewing) top = PauseBar(pause, viewing.PauseProgress, top);
+                Text(section, new Vector2(Middle, SectionTop), new Vector2(0.5f, 0f), LabelScale, SectionColor);
+            PlaybackSpeed();
+            if (StratJournalManager.Viewing is { Pausing: Pause pause } viewing) PauseBar(pause, viewing.PauseProgress);
             if (!Active(active)) return;
-            // where the next caption of each place goes, from Madeline's side for the last four; NaN
-            // before the first of a place whose first caption is centered on it
-            float bottom = 1080 - 60, center = float.NaN;
-            float above = 0, below = 0, left = float.NaN, right = float.NaN;
             foreach (var a in active)
-            {
-                var moved = new Vector2(a.X, a.Y) * HudScale;
-                float caption = ActiveFont.HeightOf(a.Text) * CaptionScale, label = ActiveFont.HeightOf(a.Text) * LabelScale;
                 switch (a.Kind)
                 {
-                    case TextKind when a.Place == AnnotationPlace.Player:
-                        if (level.Tracker.GetEntity<Player>() is not Player player) break;
-                        // beside her hitbox; more on the same side go further up above her, else down
-                        var feet = player.Position + new Vector2(a.X, a.Y);
-                        switch (a.Side)
-                        {
-                            case LabelSide.Below:
-                                Text(a.Text, WorldToHud(level, feet + new Vector2(0, PlayerGap)) + new Vector2(0, below), new Vector2(0.5f, 0f), LabelScale, Color.White);
-                                below += label;
-                                break;
-                            case LabelSide.Left:
-                                if (float.IsNaN(left)) left = -label / 2;
-                                Text(a.Text, WorldToHud(level, feet + new Vector2(-HitboxHalfWidth - PlayerGap, -HitboxHeight / 2)) + new Vector2(0, left), new Vector2(1f, 0f), LabelScale, Color.White);
-                                left += label;
-                                break;
-                            case LabelSide.Right:
-                                if (float.IsNaN(right)) right = -label / 2;
-                                Text(a.Text, WorldToHud(level, feet + new Vector2(HitboxHalfWidth + PlayerGap, -HitboxHeight / 2)) + new Vector2(0, right), new Vector2(0f, 0f), LabelScale, Color.White);
-                                right += label;
-                                break;
-                            default:
-                                Text(a.Text, WorldToHud(level, feet + new Vector2(0, -HitboxHeight - PlayerGap)) - new Vector2(0, above), new Vector2(0.5f, 1f), LabelScale, Color.White);
-                                above += label;
-                                break;
-                        }
-                        break;
-                    case CheckKind:
-                        if (a.Text.Length == 0 || a.Window != null && BesideBoxes(level, a.Window, a.Text, a.Side)) break;
-                        Text(a.Text, new Vector2(960, bottom), new Vector2(0.5f, 1f), LabelScale, FrameCheckerColor);
-                        bottom -= label;
-                        break;
-                    case TextKind when a.Place == AnnotationPlace.Bottom:
-                        Text(a.Text, new Vector2(960, bottom) + moved, new Vector2(0.5f, 1f), CaptionScale, Color.White);
-                        bottom -= caption;
-                        break;
-                    case TextKind when a.Place == AnnotationPlace.Center:
-                        if (float.IsNaN(center)) center = 540 - caption / 2;
-                        Text(a.Text, new Vector2(960, center) + moved, new Vector2(0.5f, 0f), CaptionScale, Color.White);
-                        center += caption;
-                        break;
-                    case TextKind:
-                        Text(a.Text, new Vector2(960, top) + moved, new Vector2(0.5f, 0f), CaptionScale, Color.White);
-                        top += caption;
-                        break;
-                    case MarkerKind when a.Text.Length > 0:
-                        // past the stem's end, against it
-                        var (at, justify) = a.Side switch
-                        {
-                            LabelSide.Below => (new Vector2(a.X + 0.5f, a.Y + 14), new Vector2(0.5f, 0f)),
-                            LabelSide.Left => (new Vector2(a.X - 13, a.Y + 0.5f), new Vector2(1f, 0.5f)),
-                            LabelSide.Right => (new Vector2(a.X + 14, a.Y + 0.5f), new Vector2(0f, 0.5f)),
-                            _ => (new Vector2(a.X + 0.5f, a.Y - 13), new Vector2(0.5f, 1f)),
-                        };
-                        Text(a.Text, WorldToHud(level, at), justify, LabelScale, Accent);
-                        break;
-                    case ZoneKind when a.Text.Length > 0:
-                        // outside the middle of that edge
-                        var (edge, from) = a.Side switch
-                        {
-                            LabelSide.Below => (WorldToHud(level, new Vector2(a.X + a.Width / 2, a.Y + a.Height)) + new Vector2(0, ZoneGap), new Vector2(0.5f, 0f)),
-                            LabelSide.Left => (WorldToHud(level, new Vector2(a.X, a.Y + a.Height / 2)) - new Vector2(ZoneGap, 0), new Vector2(1f, 0.5f)),
-                            LabelSide.Right => (WorldToHud(level, new Vector2(a.X + a.Width, a.Y + a.Height / 2)) + new Vector2(ZoneGap, 0), new Vector2(0f, 0.5f)),
-                            _ => (WorldToHud(level, new Vector2(a.X + a.Width / 2, a.Y)) - new Vector2(0, ZoneGap), new Vector2(0.5f, 1f)),
-                        };
-                        Text(a.Text, edge, from, LabelScale, Accent);
-                        break;
+                    case TextKind when a.Place == AnnotationPlace.Player: BesidePlayer(level, a); break;
+                    case TextKind: Caption(a); break;
+                    case CheckKind: Check(level, a); break;
+                    case MarkerKind: Label(a, Beside(level, a.X - 13, a.Y - 13, a.X + 14, a.Y + 14, a.Side)); break;
+                    case ZoneKind: Label(a, Beside(level, a.X, a.Y, a.X + a.Width, a.Y + a.Height, a.Side, ZoneGap)); break;
                 }
+        }
+
+        void PlaybackSpeed()
+        {
+            if (TasBridge.Paused || Math.Abs(TasBridge.PlaybackSpeed - 1f) < 0.001f) return;
+            Text(speedText.Of(TasBridge.PlaybackSpeed), new Vector2(Middle, top), new Vector2(0.5f, 0f), CaptionScale, Color.White);
+            top += ActiveFont.LineHeight * CaptionScale;
+        }
+
+        static string language, paused;
+
+        void PauseBar(Pause pause, float progress)
+        {
+            const float width = 360, height = 10;
+            if (language != Dialog.Language.Id) (language, paused) = (Dialog.Language.Id, Dialog.Clean(DialogIds.JournalPausedId));
+            Text(paused, new Vector2(Middle, top), new Vector2(0.5f, 0f), CaptionScale, Color.White);
+            top += ActiveFont.LineHeight * CaptionScale + 6;
+            Draw.Rect(Middle - width / 2 - 2, top - 2, width + 4, height + 4, Color.Black * 0.7f);
+            Draw.Rect(Middle - width / 2, top, width * progress, height, Color.White);
+            top += height + 12;
+            if (pause.Text.Length > 0)
+            {
+                Text(pause.Text, new Vector2(Middle, top), new Vector2(0.5f, 0f), CaptionScale, Color.White);
+                top += ActiveFont.HeightOf(pause.Text) * CaptionScale;
+            }
+            top += 8;
+        }
+
+        void Caption(Annotation a)
+        {
+            float height = ActiveFont.HeightOf(a.Text) * CaptionScale;
+            var moved = new Vector2(a.X, a.Y) * HudScale;
+            switch (a.Place)
+            {
+                case AnnotationPlace.Bottom:
+                    Text(a.Text, new Vector2(Middle, bottom) + moved, new Vector2(0.5f, 1f), CaptionScale, Color.White);
+                    bottom -= height;
+                    break;
+                case AnnotationPlace.Center:
+                    if (float.IsNaN(center)) center = (ScreenHeight - height) / 2;
+                    Text(a.Text, new Vector2(Middle, center) + moved, new Vector2(0.5f, 0f), CaptionScale, Color.White);
+                    center += height;
+                    break;
+                default:
+                    Text(a.Text, new Vector2(Middle, top) + moved, new Vector2(0.5f, 0f), CaptionScale, Color.White);
+                    top += height;
+                    break;
             }
         }
+
+        void BesidePlayer(Level level, Annotation a)
+        {
+            if (level.Tracker.GetEntity<Player>() is not Player player) return;
+            var (topLeft, bottomRight) = Hitbox(player.Position + new Vector2(a.X, a.Y));
+            var (at, justify) = Beside(level, topLeft.X - PlayerGap, topLeft.Y - PlayerGap, bottomRight.X + PlayerGap, bottomRight.Y + PlayerGap, a.Side);
+            float height = ActiveFont.HeightOf(a.Text) * LabelScale;
+            bool sideways = a.Side is LabelSide.Left or LabelSide.Right;
+            if (sideways) justify.Y = 0f;
+            ref float stacked = ref besidePlayer[(int)a.Side];
+            if (float.IsNaN(stacked)) stacked = sideways ? -height / 2 : 0;
+            Text(a.Text, at + new Vector2(0, a.Side == LabelSide.Above ? -stacked : stacked), justify, LabelScale, Color.White);
+            stacked += height;
+        }
+
+        void Check(Level level, Annotation a)
+        {
+            if (a.Text.Length == 0) return;
+            if (a.Ends is { Count: > 0 })
+            {
+                Label(a, BesideBoxes(level, a), FrameCheckerColor);
+                return;
+            }
+            Text(a.Text, new Vector2(Middle, bottom), new Vector2(0.5f, 1f), LabelScale, FrameCheckerColor);
+            bottom -= ActiveFont.HeightOf(a.Text) * LabelScale;
+        }
+
+        static void Label(Annotation a, (Vector2 At, Vector2 Justify) where) => Label(a, where, Accent);
+
+        static void Label(Annotation a, (Vector2 At, Vector2 Justify) where, Color color)
+        {
+            if (a.Text.Length > 0) Text(a.Text, where.At, where.Justify, LabelScale, color);
+        }
     }
 
-    // Madeline's hitbox around her position (bottom center)
+    // the player's hitbox, then gaps: in HUD pixels, but the player's in game pixels
     const float HitboxHalfWidth = 4, HitboxHeight = 11, BoxGap = 8, ZoneGap = 4, PlayerGap = 5;
-    // HUD pixels per game pixel
     const float HudScale = 6;
 
-    /// Where Frame Checker's overlay draws an end in the room: Madeline's hitbox at the rounded position.
-    public static (Vector2 TopLeft, Vector2 BottomRight) EndBox(float x, float y)
+    static (Vector2 TopLeft, Vector2 BottomRight) Hitbox(Vector2 feet) =>
+        (new Vector2(feet.X - HitboxHalfWidth, feet.Y - HitboxHeight), new Vector2(feet.X + HitboxHalfWidth, feet.Y));
+
+    /// The box Frame Checker's overlay draws for a value: Madeline's hitbox at the rounded position.
+    public static (Vector2 TopLeft, Vector2 BottomRight) EndBox(float x, float y) => Hitbox(new Vector2(MathF.Round(x), MathF.Round(y)));
+
+    static (Vector2 At, Vector2 Justify) BesideBoxes(Level level, Annotation check)
     {
-        (x, y) = (MathF.Round(x), MathF.Round(y));
-        return (new Vector2(x - HitboxHalfWidth, y - HitboxHeight), new Vector2(x + HitboxHalfWidth, y));
+        Vector2 topLeft = new(float.MaxValue), bottomRight = new(float.MinValue);
+        foreach (var (_, x, y) in check.Ends)
+        {
+            var box = EndBox(x, y);
+            (topLeft, bottomRight) = (Vector2.Min(topLeft, box.TopLeft), Vector2.Max(bottomRight, box.BottomRight));
+        }
+        return Beside(level, topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y, check.Side, BoxGap);
     }
 
-    /// A check's text on one side of where its range's values end the line: the hitboxes Frame
-    /// Checker's overlay draws there. False when no value has an end to draw beside.
-    static bool BesideBoxes(Level level, FrameWindow window, string text, LabelSide side)
+    /// Where a label goes on one side of a box in the room, `gap` HUD pixels from the middle of that edge.
+    static (Vector2 At, Vector2 Justify) Beside(Level level, float left, float top, float right, float bottom, LabelSide side, float gap = 0)
     {
-        float left = float.MaxValue, right = float.MinValue, top = float.MaxValue, bottom = float.MinValue;
-        foreach (var end in window.Ends)
-        {
-            if (end is not { } at) continue;
-            var (topLeft, bottomRight) = EndBox(at.X, at.Y);
-            (left, right) = (Math.Min(left, topLeft.X), Math.Max(right, bottomRight.X));
-            (top, bottom) = (Math.Min(top, topLeft.Y), Math.Max(bottom, bottomRight.Y));
-        }
-        if (left > right) return false;
         float middleX = (left + right) / 2, middleY = (top + bottom) / 2;
-        var (position, justify) = side switch
+        return side switch
         {
-            LabelSide.Below => (WorldToHud(level, new Vector2(middleX, bottom)) + new Vector2(0, BoxGap), new Vector2(0.5f, 0f)),
-            LabelSide.Left => (WorldToHud(level, new Vector2(left, middleY)) - new Vector2(BoxGap, 0), new Vector2(1f, 0.5f)),
-            LabelSide.Right => (WorldToHud(level, new Vector2(right, middleY)) + new Vector2(BoxGap, 0), new Vector2(0f, 0.5f)),
-            _ => (WorldToHud(level, new Vector2(middleX, top)) - new Vector2(0, BoxGap), new Vector2(0.5f, 1f)),
+            LabelSide.Below => (WorldToHud(level, new Vector2(middleX, bottom)) + new Vector2(0, gap), new Vector2(0.5f, 0f)),
+            LabelSide.Left => (WorldToHud(level, new Vector2(left, middleY)) - new Vector2(gap, 0), new Vector2(1f, 0.5f)),
+            LabelSide.Right => (WorldToHud(level, new Vector2(right, middleY)) + new Vector2(gap, 0), new Vector2(0f, 0.5f)),
+            _ => (WorldToHud(level, new Vector2(middleX, top)) - new Vector2(0, gap), new Vector2(0.5f, 1f)),
         };
-        Text(text, position, justify, LabelScale, FrameCheckerColor);
-        return true;
     }
 
-    static Language pausedLanguage;
-    static string pausedText;
-
-    /// "Paused", a bar filling until playback goes on, and the pause's own words under it; returns
-    /// where the captions below it start.
-    static float PauseBar(Pause pause, float progress, float top)
-    {
-        const float width = 360, height = 10;
-        if (pausedLanguage != Dialog.Language) (pausedLanguage, pausedText) = (Dialog.Language, Dialog.Clean(DialogIds.JournalPausedId));
-        Text(pausedText, new Vector2(960, top), new Vector2(0.5f, 0f), CaptionScale, Color.White);
-        float y = top + ActiveFont.LineHeight * CaptionScale + 6;
-        Draw.Rect(960 - width / 2 - 2, y - 2, width + 4, height + 4, Color.Black * 0.7f);
-        Draw.Rect(960 - width / 2, y, width * progress, height, Color.White);
-        y += height + 12;
-        if (pause.Text.Length > 0)
-        {
-            Text(pause.Text, new Vector2(960, y), new Vector2(0.5f, 0f), CaptionScale, Color.White);
-            y += ActiveFont.HeightOf(pause.Text) * CaptionScale;
-        }
-        return y + 8;
-    }
-
-    static float speedShown = 1f;
-    static string speedText;
-
-    // "0.25x", made again only when the speed changes; null at normal speed
-    static string SpeedText(float speed)
-    {
-        if (Math.Abs(speed - 1f) < 0.001f) return null;
-        if (speed != speedShown || speedText == null) (speedShown, speedText) = (speed, speed.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "x");
-        return speedText;
-    }
+    public static string Speed(float speed) => speed.ToString("0.##", CultureInfo.InvariantCulture) + "x";
 
     static void Text(string text, Vector2 at, Vector2 justify, float scale, Color color) =>
         ActiveFont.DrawOutline(text, at, justify, Vector2.One * scale, color, Stroke, Color.Black);
